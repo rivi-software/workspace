@@ -25,6 +25,7 @@ import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTasksRouteImport } from './routes/_app/tasks'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as STokenRouteImport } from './routes/s.$token'
+import { Route as TwoFactorSetupRouteImport } from './routes/two-factor_.setup'
 import { Route as AppAssistantIndexRouteImport } from './routes/_app/assistant.index'
 import { Route as AppDriveIndexRouteImport } from './routes/_app/drive.index'
 import { Route as AppMailIndexRouteImport } from './routes/_app/mail.index'
@@ -126,6 +127,11 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
 const STokenRoute = STokenRouteImport.update({
   id: '/s/$token',
   path: '/s/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TwoFactorSetupRoute = TwoFactorSetupRouteImport.update({
+  id: '/two-factor_/setup',
+  path: '/two-factor/setup',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppAssistantIndexRoute = AppAssistantIndexRouteImport.update({
@@ -263,6 +269,7 @@ export interface FileRoutesByFullPath {
   '/tasks': typeof AppTasksRoute
   '/api/health': typeof ApiHealthRoute
   '/s/$token': typeof STokenRoute
+  '/two-factor/setup': typeof TwoFactorSetupRoute
   '/mail/compose': typeof AppMailComposeRoute
   '/api/assistant/chat': typeof ApiAssistantChatRoute
   '/api/drive/upload': typeof ApiDriveUploadRoute
@@ -300,6 +307,7 @@ export interface FileRoutesByTo {
   '/tasks': typeof AppTasksRoute
   '/api/health': typeof ApiHealthRoute
   '/s/$token': typeof STokenRoute
+  '/two-factor/setup': typeof TwoFactorSetupRoute
   '/mail/compose': typeof AppMailComposeRoute
   '/api/assistant/chat': typeof ApiAssistantChatRoute
   '/api/drive/upload': typeof ApiDriveUploadRoute
@@ -342,6 +350,7 @@ export interface FileRoutesById {
   '/_app/tasks': typeof AppTasksRoute
   '/api/health': typeof ApiHealthRoute
   '/s/$token': typeof STokenRoute
+  '/two-factor_/setup': typeof TwoFactorSetupRoute
   '/_app/mail/compose': typeof AppMailComposeRoute
   '/api/assistant/chat': typeof ApiAssistantChatRoute
   '/api/drive/upload': typeof ApiDriveUploadRoute
@@ -384,6 +393,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/api/health'
     | '/s/$token'
+    | '/two-factor/setup'
     | '/mail/compose'
     | '/api/assistant/chat'
     | '/api/drive/upload'
@@ -421,6 +431,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/api/health'
     | '/s/$token'
+    | '/two-factor/setup'
     | '/mail/compose'
     | '/api/assistant/chat'
     | '/api/drive/upload'
@@ -462,6 +473,7 @@ export interface FileRouteTypes {
     | '/_app/tasks'
     | '/api/health'
     | '/s/$token'
+    | '/two-factor_/setup'
     | '/_app/mail/compose'
     | '/api/assistant/chat'
     | '/api/drive/upload'
@@ -498,6 +510,7 @@ export interface RootRouteChildren {
   TwoFactorRoute: typeof TwoFactorRoute
   ApiHealthRoute: typeof ApiHealthRoute
   STokenRoute: typeof STokenRoute
+  TwoFactorSetupRoute: typeof TwoFactorSetupRoute
   ApiAssistantChatRoute: typeof ApiAssistantChatRoute
   ApiDriveUploadRoute: typeof ApiDriveUploadRoute
   ApiFilesIdRoute: typeof ApiFilesIdRoute
@@ -624,6 +637,13 @@ declare module '@tanstack/react-router' {
       path: '/s/$token'
       fullPath: '/s/$token'
       preLoaderRoute: typeof STokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/two-factor_/setup': {
+      id: '/two-factor_/setup'
+      path: '/two-factor/setup'
+      fullPath: '/two-factor/setup'
+      preLoaderRoute: typeof TwoFactorSetupRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/assistant/': {
@@ -874,6 +894,7 @@ const rootRouteChildren: RootRouteChildren = {
   TwoFactorRoute: TwoFactorRoute,
   ApiHealthRoute: ApiHealthRoute,
   STokenRoute: STokenRoute,
+  TwoFactorSetupRoute: TwoFactorSetupRoute,
   ApiAssistantChatRoute: ApiAssistantChatRoute,
   ApiDriveUploadRoute: ApiDriveUploadRoute,
   ApiFilesIdRoute: ApiFilesIdRoute,

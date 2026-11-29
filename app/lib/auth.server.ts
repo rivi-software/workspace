@@ -34,6 +34,7 @@ import { duoEnabled } from "./duo/enabled";
 import { isJsonObject, stringOrNull } from "./guards";
 import type { parseJsonObject } from "./guards";
 import { newId, nowIso } from "./ids";
+import { twoFactorRequired } from "./workspace-settings.server";
 
 /** Where Better Auth answers, before TanStack Start (`workers/worker.ts`). */
 export const AUTH_PATH = "/api/auth";
@@ -213,7 +214,11 @@ export const amrForSignIn = (input: {
 
     case "/two-factor/verify-totp":
     case "/two-factor/verify-backup-code": {
-      return "pwd otp mfa";
+      // A sign-in's code follows the password. The code that turns the app on for a signed-in person adds to what
+      // their session said.
+      return input.current
+        ? [...new Set([...amrList(input.current), "otp", "mfa"])].join(" ")
+        : "pwd otp mfa";
     }
 
     case "/passkey/verify-authentication": {
@@ -229,6 +234,119 @@ export const amrForSignIn = (input: {
 /** A session's `amr` column as the list an ID token carries: empty for a session that recorded nothing. */
 export const amrList = (amr: string | null | undefined): string[] =>
   (amr ?? "").split(" ").filter(Boolean);
+
+/** Whether a session was signed in with two factors: the code after the password, Duo, or a passkey that verified the person. */
+export const signedInWithTwoFactors = (amr: string | null | undefined) =>
+  amrList(amr).includes("mfa");
+
+/** The endpoints a session proves a second factor through, which make it anew with `mfa` (`amrForSignIn`). */
+const SECOND_FACTOR_PATHS: ReadonlySet<string> = new Set([
+  "/two-factor/verify-totp",
+  "/two-factor/verify-backup-code",
+]);
+
+// ---------- two-factor sign-in, required (Settings → People) ----------
+
+/** Where a session the workspace asks a second factor of goes: the authenticator app's setup, then `next`. */
+export const TWO_FACTOR_SETUP_PATH = "/two-factor/setup";
+
+export const twoFactorSetupHref = (next: string) =>
+  `${TWO_FACTOR_SETUP_PATH}?${new URLSearchParams({ next })}`;
+
+/**
+ * Better Auth's endpoints that change or show a person's second factors. While two-factor sign-in is required, a
+ * session signed in with the password alone reaches the first two only, and only for a person with no second factor
+ * yet: otherwise a stolen password would set up its own authenticator app beside the person's passkey. A sign-in's
+ * own code step carries no session, so the guard never sees it.
+ */
+const SECOND_FACTOR_SETTINGS: ReadonlySet<string> = new Set([
+  "/two-factor/enable",
+  "/two-factor/verify-totp",
+  "/two-factor/disable",
+  "/two-factor/get-totp-uri",
+  "/two-factor/generate-backup-codes",
+  "/two-factor/view-backup-codes",
+  "/passkey/generate-register-options",
+  "/passkey/verify-registration",
+  "/passkey/delete-passkey",
+  "/passkey/update-passkey",
+]);
+
+const ENROLMENT_PATHS: ReadonlySet<string> = new Set([
+  "/two-factor/enable",
+  "/two-factor/verify-totp",
+]);
+
+/**
+ * Why a request to one of `SECOND_FACTOR_SETTINGS` is refused while two-factor sign-in is required, or null when it
+ * may go on: nobody turns their authenticator app off, and a session without a second factor only sets up the first.
+ */
+export const secondFactorChangeRefusal = (input: {
+  path: string;
+  required: boolean;
+  signedInWithTwoFactors: boolean;
+  twoFactorEnabled: boolean;
+  hasPasskey: boolean;
+}): string | null => {
+  if (!(input.required && SECOND_FACTOR_SETTINGS.has(input.path))) {
+    return null;
+  }
+
+  if (input.path === "/two-factor/disable") {
+    return "This workspace requires two-factor sign-in, so the authenticator app stays on. If you lose it, an admin can reset it.";
+  }
+
+  if (input.signedInWithTwoFactors) {
+    return null;
+  }
+
+  if (
+    ENROLMENT_PATHS.has(input.path) &&
+    !input.twoFactorEnabled &&
+    !input.hasPasskey
+  ) {
+    return null;
+  }
+
+  return "Sign in with your authenticator app or passkey first.";
+};
+
+/** The guard of `SECOND_FACTOR_SETTINGS` for a session: reads the switch and the person only when it has to. */
+const refuseSecondFactorChange = async (
+  db: Database,
+  path: string,
+  session: { userId: string; amr?: unknown }
+): Promise<string | null> => {
+  const withTwoFactors = signedInWithTwoFactors(stringOrNull(session.amr));
+
+  // With two factors, only turning the app off is ever refused.
+  if (withTwoFactors && path !== "/two-factor/disable") {
+    return null;
+  }
+
+  if (!(await twoFactorRequired(db))) {
+    return null;
+  }
+
+  const [person, passkey] = await Promise.all([
+    db.query.users.findFirst({
+      columns: { twoFactorEnabled: true },
+      where: eq(users.id, session.userId),
+    }),
+    db.query.passkeys.findFirst({
+      columns: { id: true },
+      where: eq(passkeys.userId, session.userId),
+    }),
+  ]);
+
+  return secondFactorChangeRefusal({
+    path,
+    required: true,
+    signedInWithTwoFactors: withTwoFactors,
+    twoFactorEnabled: person?.twoFactorEnabled ?? false,
+    hasPasskey: !!passkey,
+  });
+};
 
 /** The session row's `amr` before the hook: what its maker asked for (`startSession`), or nothing. */
 const amrAsked = (session: ReturnType<typeof parseJsonObject>): string | null =>
@@ -307,6 +425,8 @@ const loadBetterAuth = () =>
     import("better-auth/adapters/drizzle"),
     import("better-auth/plugins"),
     import("@better-auth/passkey"),
+    // Part of the graph `better-auth` loads already; imported here, never with the Worker.
+    import("better-auth/api"),
   ]);
 
 /** The Better Auth instance for this Worker's bindings: its database, secret, address and plugins. */
@@ -318,6 +438,7 @@ export const createAuth = async (env: Env, db: Database = createDb(env.DB)) => {
     { drizzleAdapter },
     { bearer, twoFactor },
     { passkey },
+    { createAuthMiddleware, getSessionFromCtx },
   ] = await loadBetterAuth();
 
   return betterAuth({
@@ -395,6 +516,33 @@ export const createAuth = async (env: Env, db: Database = createDb(env.DB)) => {
       // when Duo cannot take sign-ins and the person's authenticator app stands in for it.
       ...(duoEnabled(env) ? ["/sign-in/email"] : []),
     ],
+    hooks: {
+      // While two-factor sign-in is required, what a session may change of its second factors
+      // (`secondFactorChangeRefusal`).
+      before: createAuthMiddleware(async (ctx) => {
+        if (!SECOND_FACTOR_SETTINGS.has(ctx.path)) {
+          return;
+        }
+
+        const found = await getSessionFromCtx(ctx);
+
+        if (!found) {
+          return;
+        }
+
+        const refusal = await refuseSecondFactorChange(db, ctx.path, {
+          userId: found.user.id,
+          amr: found.session.amr,
+        });
+
+        if (refusal) {
+          throw new APIError("FORBIDDEN", {
+            message: refusal,
+            code: "TWO_FACTOR_REQUIRED",
+          });
+        }
+      }),
+    },
     advanced: {
       cookiePrefix: COOKIE_PREFIX,
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
@@ -430,19 +578,24 @@ export const createAuth = async (env: Env, db: Database = createDb(env.DB)) => {
               });
             }
 
+            // What the session's maker named, which a session made anew for a signed-in person carries over from
+            // the one before it; a code that turns the authenticator app on adds its factor to that.
+            const asked = amrAsked(session);
+            const path = context?.path ?? "";
+
             const amr =
-              amrAsked(session) ??
-              (context
+              context && (asked === null || SECOND_FACTOR_PATHS.has(path))
                 ? amrForSignIn({
-                    path: context.path ?? "",
+                    path,
                     authenticatorData: assertionAuthenticatorData(
                       isJsonObject(context.body) ? context.body : null
                     ),
                     twoFactorEnabled: row.twoFactorEnabled,
-                    // A session made anew for a signed-in person keeps what the one before it said.
-                    current: stringOrNull(context.context.session?.session.amr),
+                    current:
+                      asked ??
+                      stringOrNull(context.context.session?.session.amr),
                   })
-                : null);
+                : asked;
 
             return { data: { ...session, amr } };
           },
@@ -524,42 +677,17 @@ export const readCookie = (request: Request, name: string): string | null => {
   return null;
 };
 
-/** The person behind the request's session cookie (or bearer token), while they are active; else null. */
-export const getSessionUser = async (
+/**
+ * The person behind the request's session cookie (or bearer token), while they are active, and the session's own
+ * facts; null otherwise. `owesSecondFactor`: the workspace requires two-factor sign-in and the session was signed in
+ * without it, so it reaches the authenticator app's setup alone (`TWO_FACTOR_SETUP_PATH`). The switch is read only
+ * for a session without `mfa`.
+ */
+export const getSessionState = async (
   request: Request,
   env: Env,
   db: Database
-): Promise<User | null> => {
-  const auth = await authFor(env);
-  const session = await auth.api.getSession({ headers: request.headers });
-
-  if (!session) {
-    return null;
-  }
-
-  const user = await db.query.users.findFirst({
-    where: eq(users.id, session.user.id),
-  });
-
-  return user?.active ? user : null;
-};
-
-/** Who is signed in on a request, and how: what the identity provider puts in an ID token (`sid`, `auth_time`, `amr`). */
-export interface SessionIdentity {
-  user: User;
-  /** The session's id: the ID token's `sid`. */
-  sid: string;
-  /** When the person signed in, in seconds since the epoch: the ID token's `auth_time`. */
-  authTime: number;
-  amr: string[];
-}
-
-/** The person behind the request's session, with the session's own facts; null without an active person. */
-export const getSessionIdentity = async (
-  request: Request,
-  env: Env,
-  db: Database
-): Promise<SessionIdentity | null> => {
+) => {
   const auth = await authFor(env);
   const found = await auth.api.getSession({ headers: request.headers });
 
@@ -575,11 +703,56 @@ export const getSessionIdentity = async (
     return null;
   }
 
+  const owesSecondFactor =
+    !signedInWithTwoFactors(found.session.amr) && (await twoFactorRequired(db));
+
+  return { user, session: found.session, owesSecondFactor };
+};
+
+/**
+ * The person behind the request's session cookie (or bearer token), while they are active and signed in as the
+ * workspace requires; else null.
+ */
+export const getSessionUser = async (
+  request: Request,
+  env: Env,
+  db: Database
+): Promise<User | null> => {
+  const state = await getSessionState(request, env, db);
+
+  return state && !state.owesSecondFactor ? state.user : null;
+};
+
+/** Who is signed in on a request, and how: what the identity provider puts in an ID token (`sid`, `auth_time`, `amr`). */
+export interface SessionIdentity {
+  user: User;
+  /** The session's id: the ID token's `sid`. */
+  sid: string;
+  /** When the person signed in, in seconds since the epoch: the ID token's `auth_time`. */
+  authTime: number;
+  amr: string[];
+}
+
+/**
+ * The person behind the request's session, with the session's own facts; null without an active person, or for a
+ * session that still owes the second factor the workspace requires.
+ */
+export const getSessionIdentity = async (
+  request: Request,
+  env: Env,
+  db: Database
+): Promise<SessionIdentity | null> => {
+  const state = await getSessionState(request, env, db);
+
+  if (!state || state.owesSecondFactor) {
+    return null;
+  }
+
   return {
-    user,
-    sid: found.session.id,
-    authTime: Math.floor(new Date(found.session.createdAt).getTime() / 1000),
-    amr: amrList(found.session.amr),
+    user: state.user,
+    sid: state.session.id,
+    authTime: Math.floor(new Date(state.session.createdAt).getTime() / 1000),
+    amr: amrList(state.session.amr),
   };
 };
 
@@ -664,17 +837,19 @@ export const requireUser = async (
   env: Env,
   db: Database
 ): Promise<User> => {
-  const user = await getSessionUser(request, env, db);
+  const state = await getSessionState(request, env, db);
+  const url = new URL(request.url);
+  const next = url.pathname + url.search;
 
-  if (!user) {
-    const url = new URL(request.url);
-    throw redirect({
-      to: "/login",
-      search: { next: url.pathname + url.search },
-    });
+  if (!state) {
+    throw redirect({ to: "/login", search: { next } });
   }
 
-  return user;
+  if (state.owesSecondFactor) {
+    throw redirect({ href: twoFactorSetupHref(next) });
+  }
+
+  return state.user;
 };
 
 // ---------- passwords and sessions of a person ----------

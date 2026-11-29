@@ -333,8 +333,16 @@ const TwoFactorOff = ({ hydrated, notice, onNotice }: Shared) => {
   );
 };
 
-/** With it on: new backup codes, or off again, each with the password. */
-const TwoFactorOn = ({ hydrated, notice, onNotice }: Shared) => {
+/**
+ * With it on: new backup codes, or off again, each with the password. Not off while the workspace requires two-factor
+ * sign-in (`required`), which Better Auth refuses then too.
+ */
+const TwoFactorOn = ({
+  hydrated,
+  notice,
+  onNotice,
+  required,
+}: Shared & { required: boolean }) => {
   const router = useRouter();
   const [open, setOpen] = useState<"codes" | "off" | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -384,14 +392,16 @@ const TwoFactorOn = ({ hydrated, notice, onNotice }: Shared) => {
             >
               New backup codes
             </Button>
-            <Button
-              size="sm"
-              onClick={() => toggle("off")}
-              aria-expanded={open === "off"}
-            >
-              <ShieldOff className="h-3.5 w-3.5" />
-              Turn off
-            </Button>
+            {!required && (
+              <Button
+                size="sm"
+                onClick={() => toggle("off")}
+                aria-expanded={open === "off"}
+              >
+                <ShieldOff className="h-3.5 w-3.5" />
+                Turn off
+              </Button>
+            )}
           </>
         )
       }
@@ -400,6 +410,8 @@ const TwoFactorOn = ({ hydrated, notice, onNotice }: Shared) => {
         <p className="text-muted px-4 py-3 text-sm">
           Every password sign-in asks for a code from your authenticator app; a
           passkey sign-in does not.
+          {required &&
+            " This workspace requires it, so it stays on; if you lose the app, an admin can reset it."}
         </p>
         <SectionNotice notice={notice} onNotice={onNotice} />
         {open === "codes" &&
@@ -428,13 +440,26 @@ const TwoFactorOn = ({ hydrated, notice, onNotice }: Shared) => {
   );
 };
 
-/** Whether a password sign-in asks for an authenticator app's code, and the ways to change that. */
-export const TwoFactor = ({ enabled }: { enabled: boolean }) => {
+/**
+ * Whether a password sign-in asks for an authenticator app's code, and the ways to change that. `required`: the
+ * workspace requires two-factor sign-in, so it cannot be turned off.
+ */
+export const TwoFactor = ({
+  enabled,
+  required = false,
+}: {
+  enabled: boolean;
+  required?: boolean;
+}) => {
   // Every step needs the browser (`authClient`): the server renders the words alone.
   const hydrated = useHydrated();
   // Kept above the two states: the one that made a change is gone once the loader answers.
   const [notice, setNotice] = useState<string | null>(null);
   const shared = { hydrated, notice, onNotice: setNotice };
 
-  return enabled ? <TwoFactorOn {...shared} /> : <TwoFactorOff {...shared} />;
+  return enabled ? (
+    <TwoFactorOn {...shared} required={required} />
+  ) : (
+    <TwoFactorOff {...shared} />
+  );
 };

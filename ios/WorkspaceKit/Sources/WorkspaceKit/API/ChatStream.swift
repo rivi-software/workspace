@@ -67,7 +67,8 @@ public struct SSEParser: Sendable {
 extension WorkspaceClient {
   /// `POST /assistant/chat` as a stream of events, ending at `data: [DONE]` or the end of the
   /// bytes. A problem before the stream starts (`400`, `404`) or a lost connection throws; a
-  /// `401` signs out, as every request's does.
+  /// `401` signs out, as every request's does, and so does the `403` of a session that owes a
+  /// second factor.
   public nonisolated func chatEvents(_ chat: ChatRequest) -> AsyncThrowingStream<ChatEvent, any Error> {
     AsyncThrowingStream { continuation in
       let task = Task {
@@ -88,6 +89,13 @@ extension WorkspaceClient {
           #endif
           guard let http = response as? HTTPURLResponse else { throw APIError.badResponse(status: 0) }
           if http.statusCode == 401 { throw await self.lose() }
+          // A session that owes the workspace a second factor ends as a `401` does.
+          if http.statusCode == 403 {
+            var body = Data()
+            for try await byte in bytes { body.append(byte) }
+            if let ended = await self.endedSession(body, http) { throw ended }
+            throw self.problem(body, http)
+          }
           try await Self.read(bytes, http, into: continuation, problem: self.problem)
         } catch {
           continuation.finish(throwing: error)

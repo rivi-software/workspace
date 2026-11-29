@@ -14,7 +14,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { z } from "zod";
 
 import { ApplicationsSettings } from "~/components/applications-settings";
@@ -696,6 +696,7 @@ const Account = ({
   me,
   signatures,
   twoFactorEnabled,
+  twoFactorRequired,
   passkeys,
   maxPasskeys,
   recoveryAddresses,
@@ -795,7 +796,7 @@ const Account = ({
         </password.Form>
       </Section>
       <Passkeys passkeys={passkeys} max={maxPasskeys} />
-      <TwoFactor enabled={twoFactorEnabled} />
+      <TwoFactor enabled={twoFactorEnabled} required={twoFactorRequired} />
       <RecoveryAddresses
         addresses={recoveryAddresses}
         max={maxRecoveryAddresses}
@@ -1209,103 +1210,175 @@ const PersonRow = ({
   );
 };
 
+/**
+ * Whether every sign-in needs a second factor: the switch, and who has none yet (they set up an authenticator app at
+ * their next sign-in).
+ */
+const TwoFactorPolicy = ({
+  setting,
+  people,
+}: {
+  setting: TabData<"people">["people"]["twoFactor"];
+  people: Person[];
+}) => {
+  const act = useAction(peopleAction);
+  const hint = useId();
+
+  const without = people.filter(
+    (p) => p.active && !p.removing && !p.twoFactorEnabled && p.passkeys === 0
+  );
+
+  return (
+    <Section title="Two-factor sign-in">
+      <act.Form className="space-y-3 p-4">
+        <div>
+          <label className="text-fg flex items-center gap-2.5 text-base">
+            <Checkbox
+              name="on"
+              defaultChecked={setting.on}
+              aria-describedby={hint}
+            />
+            Require a second factor for everyone
+          </label>
+          <p id={hint} className="text-muted mt-1 pl-6 text-sm">
+            A password sign-in then also needs a code from an authenticator app
+            (or Duo, where it is set up); a passkey that checks a fingerprint,
+            face or PIN counts as both. Someone who signs in with their password
+            alone sets up an authenticator app before they reach anything else,
+            and the API and the applications that sign in through the workspace
+            refuse that sign-in until they have. Nobody can turn their
+            authenticator app off while this is on.
+            {setting.updatedAt && (
+              <>
+                {" "}
+                Last changed by {setting.updatedBy ?? "an admin"},{" "}
+                <Timestamp iso={setting.updatedAt} relative={false} />.
+              </>
+            )}
+          </p>
+          {without.length > 0 && (
+            <p className="text-muted mt-1 pl-6 text-sm">
+              No second factor yet: {without.map((p) => p.name).join(", ")}.
+            </p>
+          )}
+        </div>
+        <Feedback result={act.data} error={act.error} />
+        <Button
+          type="submit"
+          name="intent"
+          value="two-factor-required"
+          variant="primary"
+          loading={act.state === "submitting"}
+        >
+          Save
+        </Button>
+      </act.Form>
+    </Section>
+  );
+};
+
 const People = ({
   people,
   mailDomain,
   meId,
+  twoFactor,
 }: {
   people: Person[];
   mailDomain: string;
   meId: string;
+  twoFactor: TabData<"people">["people"]["twoFactor"];
 }) => {
   const create = useAction(peopleAction);
   const [adding, setAdding] = useState(false);
 
   return (
-    <Section
-      title="People"
-      actions={
-        <Button
-          size="sm"
-          onClick={() => setAdding((a) => !a)}
-          aria-expanded={adding}
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Add person
-        </Button>
-      }
-    >
-      {adding && (
-        <create.Form className="border-line bg-sidebar space-y-3 border-b p-4">
-          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_120px]">
-            <Field label="Name">
-              <input name="name" required className={inputClass} />
-            </Field>
-            <Field
-              label="Address"
-              hint={`Before the @; the mailbox is on ${mailDomain}.`}
-            >
-              <div className="flex items-center">
-                <input
-                  name="email"
-                  required
-                  pattern="[^@\s]+"
-                  className={cx(inputClass, "rounded-r-none")}
-                />
-                <span className="border-line bg-hover text-muted flex h-7 items-center rounded-r-md border border-l-0 px-2 text-sm">
-                  @{mailDomain}
-                </span>
-              </div>
-            </Field>
-            <Field label="Role">
-              <select
-                name="role"
-                defaultValue="member"
-                className={cx(selectClass, "w-full")}
+    <>
+      <TwoFactorPolicy setting={twoFactor} people={people} />
+      <Section
+        title="People"
+        actions={
+          <Button
+            size="sm"
+            onClick={() => setAdding((a) => !a)}
+            aria-expanded={adding}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add person
+          </Button>
+        }
+      >
+        {adding && (
+          <create.Form className="border-line bg-sidebar space-y-3 border-b p-4">
+            <div className="grid gap-3 sm:grid-cols-[1fr_1fr_120px]">
+              <Field label="Name">
+                <input name="name" required className={inputClass} />
+              </Field>
+              <Field
+                label="Address"
+                hint={`Before the @; the mailbox is on ${mailDomain}.`}
               >
-                <option value="member">Member</option>
-                <option value="admin">Admin</option>
-              </select>
-            </Field>
-          </div>
-          <Feedback result={create.data} error={create.error} />
-          <div className="flex gap-2">
-            <Button
-              type="submit"
-              name="intent"
-              value="create"
-              variant="primary"
-              loading={create.state === "submitting"}
-            >
-              Create mailbox
-            </Button>
-            <Button variant="ghost" onClick={() => setAdding(false)}>
-              Cancel
-            </Button>
-          </div>
-        </create.Form>
-      )}
-      <ul className="divide-line divide-y">
-        {people.map((p) =>
-          p.removing ? (
-            <RemovingRow key={p.id} person={p} />
-          ) : (
-            <PersonRow
-              key={p.id}
-              person={p}
-              mailDomain={mailDomain}
-              isMe={p.id === meId}
-            />
-          )
+                <div className="flex items-center">
+                  <input
+                    name="email"
+                    required
+                    pattern="[^@\s]+"
+                    className={cx(inputClass, "rounded-r-none")}
+                  />
+                  <span className="border-line bg-hover text-muted flex h-7 items-center rounded-r-md border border-l-0 px-2 text-sm">
+                    @{mailDomain}
+                  </span>
+                </div>
+              </Field>
+              <Field label="Role">
+                <select
+                  name="role"
+                  defaultValue="member"
+                  className={cx(selectClass, "w-full")}
+                >
+                  <option value="member">Member</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </Field>
+            </div>
+            <Feedback result={create.data} error={create.error} />
+            <div className="flex gap-2">
+              <Button
+                type="submit"
+                name="intent"
+                value="create"
+                variant="primary"
+                loading={create.state === "submitting"}
+              >
+                Create mailbox
+              </Button>
+              <Button variant="ghost" onClick={() => setAdding(false)}>
+                Cancel
+              </Button>
+            </div>
+          </create.Form>
         )}
-      </ul>
-      {!people.length && (
-        <div className="text-muted p-6 text-center text-base">
-          <Users className="mx-auto mb-2 h-4 w-4" />
-          Nobody yet.
-        </div>
-      )}
-    </Section>
+        <ul className="divide-line divide-y">
+          {people.map((p) =>
+            p.removing ? (
+              <RemovingRow key={p.id} person={p} />
+            ) : (
+              <PersonRow
+                key={p.id}
+                person={p}
+                mailDomain={mailDomain}
+                isMe={p.id === meId}
+              />
+            )
+          )}
+        </ul>
+        {!people.length && (
+          <div className="text-muted p-6 text-center text-base">
+            <Users className="mx-auto mb-2 h-4 w-4" />
+            Nobody yet.
+          </div>
+        )}
+      </Section>
+    </>
   );
 };
 

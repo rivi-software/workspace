@@ -168,6 +168,29 @@ struct AuthenticatorTests {
     #expect(SignInError.throttled(retryAfterSeconds: 600).errorDescription == "Too many attempts. Try again in 10 minutes.")
   }
 
+  @Test func refusesAPasswordOnlySessionTheWorkspaceRequiresASecondFactorOf() async throws {
+    let host = StubServer.host()
+    StubURLProtocol.register(host: host) { call in
+      switch call.path {
+      case "/api/auth/sign-in/email":
+        return .init(json: #"{"token":"ses_pwd"}"#, headers: ["set-auth-token": "ses_pwd"])
+      case "/api/v1/me":
+        return .init(
+          status: 403,
+          json: #"{"ok":false,"error":"This workspace requires two-factor sign-in.","code":"two_factor_required"}"#)
+      default:
+        return .init(json: #"{"success":true}"#)
+      }
+    }
+    await #expect(throws: SignInError.secondFactorRequired) {
+      _ = try await authenticator(host).signIn(email: "ada@acme.com", password: "correct horse")
+    }
+    // The session it was given is ended in the workspace, not kept.
+    let calls = StubURLProtocol.calls(host: host)
+    #expect(calls.map(\.path) == ["/api/auth/sign-in/email", "/api/v1/me", "/api/auth/sign-out"])
+    #expect(calls.dropFirst().allSatisfy { $0.bearer == "ses_pwd" })
+  }
+
   @Test func signsOutWithTheBearerToken() async throws {
     let host = StubServer.host()
     StubURLProtocol.register(host: host) { _ in .init(json: #"{"success":true}"#) }

@@ -12,9 +12,11 @@ import {
   recordLoginFailure,
   sameOriginPost,
   startSession,
+  twoFactorSetupHref,
 } from "./auth.server";
 import { duoEnabled, duoStep } from "./duo.server";
 import type { DuoOptions } from "./duo.server";
+import { twoFactorRequired } from "./workspace-settings.server";
 
 export type SignInError =
   | "invalid"
@@ -94,6 +96,15 @@ const endReplaced = async (db: Database, sessionId: string | null) => {
     await db.delete(sessions).where(eq(sessions.id, sessionId));
   }
 };
+
+/**
+ * Where a password sign-in lands: `next`, or first the authenticator app's setup when the workspace requires two
+ * factors and this sign-in had one.
+ */
+const landing = async (db: Database, next: string, twoFactors: boolean) =>
+  !twoFactors && (await twoFactorRequired(db))
+    ? twoFactorSetupHref(next)
+    : next;
 
 /**
  * The password form of `/login`: only from this origin, throttled per client and address, then the second factor.
@@ -184,7 +195,10 @@ export const passwordSignIn = async (
 
       return new Response(null, {
         status: 302,
-        headers: { Location: next, "Set-Cookie": cookie },
+        headers: {
+          Location: await landing(db, next, false),
+          "Set-Cookie": cookie,
+        },
       });
     }
   }
@@ -214,7 +228,12 @@ export const passwordSignIn = async (
 
   await endReplaced(db, replaces);
 
-  return redirectWithCookies(next, res);
+  // Without the code's step, the session is the password alone unless the person has an authenticator app (a device
+  // it trusted skips the step: `amrForSignIn`).
+  return redirectWithCookies(
+    await landing(db, next, person?.twoFactorEnabled === true),
+    res
+  );
 };
 
 /** The two-factor page's form: the authenticator's code, or one of the backup codes, then the session. */

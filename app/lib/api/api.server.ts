@@ -3,14 +3,15 @@ import { captureServerException } from "@rivi-software/posthog-tanstack-start/se
 /**
  * The Workspace API for other clients (docs/API.md): `/api/v1`, served by the Worker before TanStack Start
  * (`workers/worker.ts`). A request carries a session token as a bearer token (`Authorization: Bearer …`, Better
- * Auth's `bearer` plugin), which `getSessionUser` turns into the person while the session stands. The routes are the
- * sections' modules beside this one, each a list of handlers over the same server modules the console's loaders
- * call. A handler answers JSON (`json`) or throws: a server module's own error becomes a `400` with its words
+ * Auth's `bearer` plugin), which `getSessionState` turns into the person while the session stands (a `403` for one
+ * that owes the second factor the workspace requires). The routes are the sections' modules beside this one, each a
+ * list of handlers over the same server modules the console's loaders call. A handler answers JSON (`json`) or
+ * throws: a server module's own error becomes a `400` with its words
  * (`problemOf`), an `ApiRequestError` its status, and anything else a `500` reported to PostHog.
  */
 import type { Database } from "~/db";
 import { AssistantError } from "~/lib/assistant/chat.server";
-import { getSessionUser } from "~/lib/auth.server";
+import { getSessionState } from "~/lib/auth.server";
 import { CalendarError } from "~/lib/calendar/calendar.server";
 import { DriveError } from "~/lib/drive/drive.server";
 import { errorMessage } from "~/lib/guards";
@@ -26,7 +27,7 @@ import { calendarRoutes } from "./calendar.server";
 import { driveRoutes } from "./drive.server";
 import { mailRoutes } from "./mail.server";
 import { meRoutes } from "./me.server";
-import { ApiRequestError, matchRoute, problem } from "./routing.server";
+import { ApiRequestError, json, matchRoute, problem } from "./routing.server";
 import type { ApiContext, ApiRoute } from "./routing.server";
 import { tasksRoutes } from "./tasks.server";
 
@@ -102,11 +103,27 @@ export const handleApi = async (
   }
 
   // The bearer token (or a session cookie) names the person, while they are active.
-  const user = await getSessionUser(request, env, db);
+  const state = await getSessionState(request, env, db);
 
-  if (!user) {
+  if (!state) {
     return unauthorized(request);
   }
+
+  // The workspace requires two-factor sign-in and this token was signed in with the password alone. The `code` is
+  // what a client reads (the iPhone app signs out on it), the words what it shows.
+  if (state.owesSecondFactor) {
+    return json(
+      {
+        ok: false,
+        error:
+          "This workspace requires two-factor sign-in. Set up an authenticator app in the browser, then sign in again with its code.",
+        code: "two_factor_required",
+      },
+      403
+    );
+  }
+
+  const { user } = state;
 
   if (match === "no-method") {
     return problem("That endpoint takes another method.", 405);

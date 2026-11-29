@@ -44,6 +44,9 @@ public enum SignInError: Error, Sendable, Equatable, LocalizedError {
   /// The workspace takes no sign-in on a password alone: it confirms each one with Duo, whose
   /// prompt only a browser shows (docs/SSO.md), and answers `404` to the password endpoint.
   case passwordClosed
+  /// The workspace requires two-factor sign-in and the account has no authenticator app yet: the
+  /// password alone opens nothing, so the app signs that session out again.
+  case secondFactorRequired
   case badResponse(status: Int)
 
   public var errorDescription: String? {
@@ -64,6 +67,8 @@ public enum SignInError: Error, Sendable, Equatable, LocalizedError {
       }
     case .passwordClosed:
       "This workspace confirms each sign-in with Duo, which the app can't show yet. Use the workspace in a browser for now."
+    case .secondFactorRequired:
+      "This workspace requires two-factor sign-in. Open it in a browser, set up an authenticator app when it asks, then sign in here with the app's code."
     case .badResponse(let status):
       "The workspace answered with status \(status)."
     }
@@ -73,7 +78,8 @@ public enum SignInError: Error, Sendable, Equatable, LocalizedError {
 /// Signing in to a workspace as its API reference says (docs/API.md, Signing in): Better Auth's
 /// own endpoints under `/api/auth`, the person's address and password, then the authenticator's
 /// code where the account has one; the session token comes back in `set-auth-token` and goes on
-/// every API request as a bearer token.
+/// every API request as a bearer token. A password-only session is checked once against `/me`,
+/// since a workspace that requires two-factor sign-in refuses it (`secondFactorRequired`).
 public struct Authenticator: Sendable {
   public let server: URL
   let session: URLSession
@@ -126,7 +132,27 @@ public struct Authenticator: Sendable {
     guard let token = token(data, response) else {
       throw SignInError.badResponse(status: response.statusCode)
     }
-    return .signedIn(Credentials(token: token, server: server, email: email))
+    let credentials = Credentials(token: token, server: server, email: email)
+    // Signed in with the password alone. A workspace that requires two-factor sign-in hands out
+    // that session all the same, for its setup in a browser, and refuses it everywhere else.
+    if await owesSecondFactor(credentials) {
+      await signOut(credentials)
+      throw SignInError.secondFactorRequired
+    }
+    return .signedIn(credentials)
+  }
+
+  /// Whether the workspace refuses a fresh session for want of a second factor (docs/API.md,
+  /// `two_factor_required`). Anything else, a failure included, leaves it to the app's own first
+  /// request.
+  func owesSecondFactor(_ credentials: Credentials) async -> Bool {
+    var request = URLRequest(url: server.appending(path: "api/v1/me"))
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    request.setValue("Bearer \(credentials.token)", forHTTPHeaderField: "Authorization")
+    guard let (data, response) = try? await session.data(for: request),
+      let http = response as? HTTPURLResponse
+    else { return false }
+    return Problem.owesSecondFactor(data, status: http.statusCode)
   }
 
   /// The second step: the authenticator's six digits, or a backup code.

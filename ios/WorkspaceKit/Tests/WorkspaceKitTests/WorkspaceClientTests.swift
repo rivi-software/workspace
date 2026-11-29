@@ -44,6 +44,36 @@ struct WorkspaceClientTests {
     #expect(StubURLProtocol.calls(host: host).last?.bearer == nil)
   }
 
+  @Test func signsOutWhenTheWorkspaceRequiresASecondFactorOfTheSession() async throws {
+    let host = StubServer.host()
+    StubURLProtocol.register(host: host) { call in
+      call.path == "/api/v1/me"
+        ? .init(
+          status: 403,
+          json: #"{"ok":false,"error":"This workspace requires two-factor sign-in.","code":"two_factor_required"}"#)
+        : .init(status: 403, json: #"{"ok":false,"error":"Only an admin can do that."}"#)
+    }
+    let (client, store) = try StubServer.client(host: host)
+    let lost = Counter()
+    await client.onAuthenticationLost { _ = lost.bump("lost") }
+    await #expect(throws: APIError.secondFactorRequired) { _ = try await client.me() }
+    #expect(lost.count("lost") == 1)
+    #expect(try store.load() == nil)
+    #expect(await client.isSignedIn == false)
+  }
+
+  @Test func keepsTheSessionOnAnotherRefusal() async throws {
+    let host = StubServer.host()
+    StubURLProtocol.register(host: host) { _ in
+      .init(status: 403, json: #"{"ok":false,"error":"Only an admin can do that."}"#)
+    }
+    let (client, store) = try StubServer.client(host: host)
+    await #expect(throws: APIError.server(status: 403, message: "Only an admin can do that.")) {
+      _ = try await client.me()
+    }
+    #expect(try store.load()?.token == "ses_token")
+  }
+
   @Test func keepsTheSessionOnAnotherFailure() async throws {
     let host = StubServer.host()
     StubURLProtocol.register(host: host) { _ in

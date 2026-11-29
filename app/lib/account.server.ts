@@ -24,6 +24,7 @@ import {
 } from "./recovery.server";
 import type { SettingsResult } from "./settings";
 import { PeopleError, changeOwnPassword, updateProfile } from "./users.server";
+import { twoFactorRequired } from "./workspace-settings.server";
 
 /** How many passkeys a person may add: a laptop, a phone, a key or two, with room to spare. */
 export const MAX_PASSKEYS = 10;
@@ -35,18 +36,21 @@ export const accountSettings = async (
   user: User,
   request: Request
 ) => {
-  const [passkeyRows, sessions, recoveryRows] = await Promise.all([
+  const [passkeyRows, sessions, recoveryRows, required] = await Promise.all([
     db.query.passkeys.findMany({
       where: eq(passkeys.userId, user.id),
       orderBy: (p, { asc }) => [asc(p.createdAt)],
     }),
     listSessions(request, env, db, user.id),
     listRecoveryAddresses(db, user.id),
+    twoFactorRequired(db),
   ]);
 
   return {
     // Whether a password sign-in asks for an authenticator app's code (`<TwoFactor>`); a passkey sign-in never does.
     twoFactorEnabled: user.twoFactorEnabled,
+    // The workspace requires a second factor (Settings → People): the authenticator app cannot be turned off.
+    twoFactorRequired: required,
     // What signs the person in without a password (`<Passkeys>`), oldest first.
     passkeys: passkeyRows.map((p) => ({
       id: p.id,

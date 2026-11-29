@@ -200,7 +200,7 @@ A credential a person keeps on a device (Touch ID, Windows Hello, a phone, a sec
 _Avoid_: WebAuthn credential, biometric login
 
 **Second factor**:
-What a password sign-in asks for after the password when the person set it up: the code of an authenticator app. A browser the person trusted skips it for 30 days. An admin can reset it for someone who lost their phone.
+What a password sign-in asks for after the password when the person set it up: the code of an authenticator app. A browser the person trusted skips it for 30 days. An admin can reset it for someone who lost their phone, and require one of everyone (Settings → People): a sign-in with the password alone then reaches nothing but the authenticator app's setup.
 _Avoid_: 2FA, MFA, two-step
 
 **Backup code**:
