@@ -175,7 +175,7 @@ const SharedView = ({
     <div className="bg-bg flex min-h-dvh flex-col">
       <header className="border-line flex h-12 shrink-0 items-center gap-2.5 border-b px-4">
         <BrandMark className="text-[22px]" />
-        <span className="text-base font-medium">{appName}</span>
+        <span className="min-w-0 truncate text-sm font-medium">{appName}</span>
         <span className="text-muted ml-auto truncate text-sm">
           Shared by {page.sharedBy}
           {page.expiresAt && (

@@ -12,9 +12,11 @@ import {
   recordLoginFailure,
   sameOriginPost,
   startSession,
+  twoFactorSetupHref,
 } from "./auth.server";
 import { duoEnabled, duoStep } from "./duo.server";
 import type { DuoOptions } from "./duo.server";
+import { secondFactorDueAt, twoFactorRule } from "./workspace-settings.server";
 
 export type SignInError =
   | "invalid"
@@ -96,6 +98,25 @@ const endReplaced = async (db: Database, sessionId: string | null) => {
 };
 
 /**
+ * Where a password sign-in lands: `next`, or first the authenticator app's setup when the workspace requires two
+ * factors, this sign-in had one, and the person's grace period is over.
+ */
+const landing = async (
+  db: Database,
+  next: string,
+  twoFactors: boolean,
+  person: { createdAt: string } | undefined
+) => {
+  if (twoFactors || !person) {
+    return next;
+  }
+
+  const due = secondFactorDueAt(await twoFactorRule(db), person.createdAt);
+
+  return due && due.getTime() <= Date.now() ? twoFactorSetupHref(next) : next;
+};
+
+/**
  * The password form of `/login`: only from this origin, throttled per client and address, then the second factor.
  * With Duo set up (`duo.server.ts`), the workspace checks the password itself and sends the browser to Duo's prompt,
  * whose answer `/auth/duo` turns into the session. Without Duo, Better Auth's password sign-in answers the session
@@ -140,6 +161,7 @@ export const passwordSignIn = async (
       name: true,
       active: true,
       twoFactorEnabled: true,
+      createdAt: true,
     },
     where: eq(users.email, email),
   });
@@ -184,7 +206,10 @@ export const passwordSignIn = async (
 
       return new Response(null, {
         status: 302,
-        headers: { Location: next, "Set-Cookie": cookie },
+        headers: {
+          Location: await landing(db, next, false, person),
+          "Set-Cookie": cookie,
+        },
       });
     }
   }
@@ -214,7 +239,12 @@ export const passwordSignIn = async (
 
   await endReplaced(db, replaces);
 
-  return redirectWithCookies(next, res);
+  // Without the code's step, the session is the password alone unless the person has an authenticator app (a device
+  // it trusted skips the step: `amrForSignIn`).
+  return redirectWithCookies(
+    await landing(db, next, person?.twoFactorEnabled === true, person),
+    res
+  );
 };
 
 /** The two-factor page's form: the authenticator's code, or one of the backup codes, then the session. */

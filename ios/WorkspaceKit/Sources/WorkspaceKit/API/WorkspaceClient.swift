@@ -164,11 +164,22 @@ public actor WorkspaceClient {
     return request
   }
 
-  /// Sends once; throws `APIError` on any failure, and signs out on `401`.
+  /// Sends once; throws `APIError` on any failure, and signs out on `401` and on the `403` of a
+  /// session that owes a second factor.
   func send(_ request: URLRequest, upload body: Data? = nil) async throws -> Data {
     let (data, response) = try await perform(prepare(request), upload: body)
-    if response.statusCode == 401 { throw lose() }
+    if let ended = endedSession(data, response) { throw ended }
     return try validated(data, response)
+  }
+
+  /// The error of an answer that ends the session, after forgetting it: `401`, or the `403` of a
+  /// workspace that requires two-factor sign-in of a session signed in with one factor.
+  func endedSession(_ data: Data, _ response: HTTPURLResponse) -> APIError? {
+    if response.statusCode == 401 { return lose() }
+    if Problem.owesSecondFactor(data, status: response.statusCode) {
+      return lose(.secondFactorRequired)
+    }
+    return nil
   }
 
   private func perform(_ request: URLRequest, upload body: Data?) async throws -> (Data, HTTPURLResponse) {
@@ -185,9 +196,9 @@ public actor WorkspaceClient {
   private func download(_ request: URLRequest, bearer: Bool) async throws -> DownloadedFile {
     let (location, response) = try await session.download(for: bearer ? prepare(request) : request)
     guard let http = response as? HTTPURLResponse else { throw APIError.badResponse(status: 0) }
-    if bearer, http.statusCode == 401 { throw lose() }
     guard (200..<300).contains(http.statusCode) else {
       let data = (try? Data(contentsOf: location)) ?? Data()
+      if bearer, let ended = endedSession(data, http) { throw ended }
       throw problem(data, http)
     }
     let kept = FileManager.default.temporaryDirectory
@@ -230,12 +241,12 @@ public actor WorkspaceClient {
 
   /// The workspace refused the session: it goes from here and the store, and the handler runs
   /// once for it.
-  func lose() -> APIError {
+  func lose(_ reason: APIError = .unauthenticated) -> APIError {
     if credentials != nil {
       credentials = nil
       try? store.clear()
       lostHandler?()
     }
-    return .unauthenticated
+    return reason
   }
 }

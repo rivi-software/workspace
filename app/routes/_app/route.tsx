@@ -61,11 +61,13 @@ import {
   MenuItem,
   MenuLink,
   MenuSeparator,
+  Timestamp,
   cx,
 } from "~/components/ui";
 import { aiEnabled } from "~/lib/ai";
 import { listConversations } from "~/lib/assistant/chat.server";
 import { assistantReady } from "~/lib/assistant/provider.server";
+import { secondFactorSetupDue } from "~/lib/auth.server";
 import { colleagues, storageUsed } from "~/lib/drive/drive.server";
 import { isJsonObject, stringOrNull } from "~/lib/guards";
 import { FAVICON_HREF } from "~/lib/icons";
@@ -95,6 +97,7 @@ const getLayout = createServerFn().handler(async () => {
     github,
     apps,
     shared,
+    secondFactorDue,
   ] = await Promise.all([
     folderCounts(db, user.id),
     listLabels(db, user.id),
@@ -121,6 +124,8 @@ const getLayout = createServerFn().handler(async () => {
         }))
       )
     ),
+    // While the workspace's two-factor grace period runs for a person without a second factor: when it ends.
+    secondFactorSetupDue(db, user),
   ]);
 
   return {
@@ -148,6 +153,7 @@ const getLayout = createServerFn().handler(async () => {
     // Whether the Assistant and every way to it show (`AI_FEATURES`).
     assistant,
     apps,
+    secondFactorDue,
   };
 });
 
@@ -596,7 +602,7 @@ const AccountMenu = ({
         )}
       >
         <BrandMark className="shrink-0 text-[20px]" />
-        <span className="truncate">{appName}</span>
+        <span className="truncate text-sm">{appName}</span>
         <ChevronsUpDown className="text-subtle ml-auto h-3.5 w-3.5 shrink-0" />
       </button>
     )}
@@ -1086,7 +1092,7 @@ const AppShell = () => {
   useRefresh();
 
   const layout = Route.useLoaderData();
-  const { user, newest, appName, assistant, apps } = layout;
+  const { user, newest, appName, assistant, apps, secondFactorDue } = layout;
   const loading = useRouterState({ select: (s) => s.isLoading });
   const { pathname, search } = useLocation();
   const [theme, setTheme] = useTheme();
@@ -1218,6 +1224,7 @@ const AppShell = () => {
         >
           <PanelLeft className="h-4 w-4" />
         </button>
+        {secondFactorDue && <SecondFactorReminder due={secondFactorDue} />}
         <Outlet />
       </main>
       <TabBar current={current} assistant={assistant} />
@@ -1228,6 +1235,35 @@ const AppShell = () => {
       />
       <UploadPanel />
       <NewVersionNotice />
+    </div>
+  );
+};
+
+/**
+ * The workspace requires two-factor sign-in and the person's grace period still runs: from `due` on, a password
+ * sign-in reaches nothing but the setup. Hidden on Settings → Account, where the setup is.
+ */
+const SecondFactorReminder = ({ due }: { due: string }) => {
+  const { pathname, search } = useLocation();
+
+  if (pathname === "/settings" && searchParam(search, "tab") === "account") {
+    return null;
+  }
+
+  return (
+    <div className="border-line bg-accent-soft text-fg print-hidden flex flex-wrap items-center gap-x-2 border-b py-2 pr-4 pl-11 text-sm">
+      <ShieldAlert className="text-accent h-4 w-4 shrink-0" aria-hidden />
+      <span>
+        This workspace requires two-factor sign-in. Set up an authenticator app
+        or a passkey before <Timestamp iso={due} relative={false} />.
+      </span>
+      <Link
+        to="/settings"
+        search={{ tab: "account" }}
+        className="text-accent font-medium hover:underline"
+      >
+        Set it up
+      </Link>
     </div>
   );
 };

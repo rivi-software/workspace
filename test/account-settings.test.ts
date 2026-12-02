@@ -72,6 +72,7 @@ describe("Settings → Account", () => {
       elsewhere: await whoIs(elsewhere),
     }).toStrictEqual({
       twoFactorEnabled: false,
+      twoFactorRequired: false,
       passkeys: [
         {
           id: "pk_account_load",

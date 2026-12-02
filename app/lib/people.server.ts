@@ -4,12 +4,16 @@
  * (`peopleIntent`), apart from the route so the tests call both; the work is `users.server.ts`'s and the modules
  * beside it.
  */
+import { eq } from "drizzle-orm";
+
 import type { Database } from "~/db";
+import { passkeys } from "~/db/schema";
 import type { User } from "~/db/schema";
 
 import { removeAllPasskeys, resetTwoFactor, revoke } from "./auth.server";
 import { field } from "./guards";
 import { removeRecoveryAddress } from "./recovery.server";
+import { GRACE_DAYS } from "./settings";
 import type { SettingsResult } from "./settings";
 import {
   PeopleError,
@@ -23,6 +27,10 @@ import {
   setPersonActive,
   setPersonRole,
 } from "./users.server";
+import {
+  setTwoFactorRequired,
+  twoFactorRequiredSetting,
+} from "./workspace-settings.server";
 
 /** What the People tab shows an admin; it refuses anyone else, whom Settings never shows the tab (`openTab`). */
 export const peopleSettings = async (db: Database, env: Env, user: User) => {
@@ -30,7 +38,65 @@ export const peopleSettings = async (db: Database, env: Env, user: User) => {
     throw new Error("Only an admin sees People.");
   }
 
-  return { people: await listPeople(db), mailDomain: env.MAIL_DOMAIN };
+  const [people, twoFactor] = await Promise.all([
+    listPeople(db),
+    twoFactorRequiredSetting(db),
+  ]);
+
+  return { people, mailDomain: env.MAIL_DOMAIN, twoFactor };
+};
+
+/**
+ * Require two-factor sign-in of everyone (`on`), or stop, with `graceDays` (one of `GRACE_DAYS`) before it holds for
+ * each person. The admin turning it on has a second factor of their own first, so the switch never sends them to the
+ * setup they could have done here.
+ */
+const twoFactorRequiredIntent = async (
+  db: Database,
+  admin: User,
+  form: FormData
+): Promise<SettingsResult> => {
+  const on = form.get("on") === "on";
+  const graceDays = Number(form.get("graceDays") ?? 0);
+
+  if (!GRACE_DAYS.some((d) => d === graceDays)) {
+    return { error: "Pick one of the grace periods offered." };
+  }
+
+  if (on && !admin.twoFactorEnabled) {
+    const passkey = await db.query.passkeys.findFirst({
+      columns: { id: true },
+      where: eq(passkeys.userId, admin.id),
+    });
+
+    if (!passkey) {
+      return {
+        error:
+          "Set up your own authenticator app or a passkey first, under Settings → Account.",
+      };
+    }
+  }
+
+  await setTwoFactorRequired(db, admin.id, on, graceDays);
+  console.log(
+    JSON.stringify({
+      event: "people.two-factor-required",
+      on,
+      graceDays,
+      by: admin.id,
+    })
+  );
+
+  if (!on) {
+    return { message: "Two-factor sign-in is no longer required." };
+  }
+
+  return {
+    message:
+      graceDays === 0
+        ? "Two-factor sign-in is required. Anyone who signs in with their password alone sets up an authenticator app before anything else."
+        : `Two-factor sign-in is required. Anyone without a second factor has ${graceDays} days from when it was turned on (or from when their account was made) to set one up; after that a password sign-in leads to the setup first.`,
+  };
 };
 
 /** A person's new primary address, with what the admin tells them about their OpenPGP key. */
@@ -82,18 +148,32 @@ const removePersonIntent = async (
 /**
  * A People form, for an admin only: `create` (a mailbox with a one-time password), `deactivate` and `activate`,
  * `address` (a new primary address), `remove` (a deactivated person, for good), `admin` and `member`, `reset` (a new one-time password), `alias` and `unalias`, `signout`, `recovery-remove`,
- * `passkeys-remove` and `two-factor-reset`. `id` names the person. An intent it does not know answers nothing.
+ * `passkeys-remove` and `two-factor-reset`. `id` names the person. `two-factor-required` turns the workspace's
+ * requirement of a second factor on (`on` checked) or off. An intent it does not know answers nothing.
  */
-export const peopleIntent = async (
+export const peopleIntent = (
   db: Database,
   env: Env,
   user: User,
   form: FormData
 ): Promise<SettingsResult> => {
   if (user.role !== "admin") {
-    return { error: "Only an admin can manage people." };
+    return Promise.resolve({ error: "Only an admin can manage people." });
   }
 
+  // The workspace's switch, about nobody in particular; every other intent names a person.
+  return field(form, "intent") === "two-factor-required"
+    ? twoFactorRequiredIntent(db, user, form)
+    : personIntent(db, env, user, form);
+};
+
+/** A People form that changes one person (`id`), for `peopleIntent`, which checked the admin. */
+const personIntent = async (
+  db: Database,
+  env: Env,
+  user: User,
+  form: FormData
+): Promise<SettingsResult> => {
   const id = field(form, "id");
 
   try {

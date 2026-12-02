@@ -49,6 +49,10 @@ jobs:
       - run: node scripts/deploy-checks.mjs before
       - run: pnpm exec workers-bundle-check
 
+      # The database's Time Travel bookmark from before this deploy touches it, in the log: should a migration go wrong,
+      # `wrangler d1 time-travel restore DB --bookmark=<it>` puts the data back as it was (D1 keeps 30 days).
+      - run: pnpm exec wrangler d1 time-travel info DB
+
       # The D1 migrations first, so the Worker that follows finds its schema.
       - run: pnpm run db:migrate:remote
 

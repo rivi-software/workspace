@@ -8,7 +8,7 @@ import { PASSWORD, defined, sessionFor } from "./fixtures";
 const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
 /** The text an `otpauth://` URI's `secret` encodes (RFC 4648 base32, no padding), as Better Auth's TOTP reads it. */
-const base32Text = (encoded: string): string => {
+export const base32Text = (encoded: string): string => {
   const bytes: number[] = [];
   let bits = 0;
   let value = 0;

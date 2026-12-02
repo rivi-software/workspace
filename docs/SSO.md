@@ -73,6 +73,8 @@ Nothing is stored about Duo in D1; turning it off is clearing the three secrets,
 
 Without Duo, the second factor is Better Auth's: each person sets up an authenticator app (TOTP, with backup codes) or adds passkeys under Settings → Account, and a password sign-in by someone with an authenticator app continues at `/two-factor`. A passkey signs in on its own, with or without Duo: it is proof of a key the person holds, and two factors when the authenticator verified them, which the session records from the assertion's User Verified flag (`passkeyVerifiedUser`).
 
+An admin can require two factors of everyone under Settings → People ("Require a second factor for everyone"). A session whose `amr` then lacks `mfa` (the password alone, a passkey that did not verify the person, a Duo policy that let someone through, or `DUO_FAIL_OPEN`) is no session to an application: `/oauth/authorize` sends the browser to the sign-in page, which sends it on to `/two-factor/setup`, where the person sets up an authenticator app and comes back with a session that says `pwd otp mfa`. Someone who already has a second factor signs in again with it.
+
 ## Connecting an application
 
 ### Any OpenID Connect app
@@ -113,4 +115,3 @@ Register the client in Workspace first with the redirect URI Cloudflare shows (`
 
 - Refresh tokens, `client_credentials`, public clients (dynamic registration) and OAuth for APIs (an app calling another app's API as the person, MCP): the monorepo's Workspace has them, built on this.
 - Back-channel logout (ending every app's session when the Workspace session ends).
-- Requiring a second factor of everyone without Duo: today someone without an authenticator app or passkey signs in with the password alone, and the ID token says so (`amr: ["pwd"]`).

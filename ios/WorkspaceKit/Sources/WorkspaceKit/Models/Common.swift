@@ -89,6 +89,18 @@ public struct CountResponse: Codable, Hashable, Sendable {
 public struct Problem: Codable, Hashable, Sendable {
   public var ok: Bool?
   public var error: String?
+  /// What kind of refusal it is, where a client acts on it: `two_factor_required` (`403`).
+  public var code: String?
+
+  /// The `code` of a `403` for a session signed in with one factor while the workspace requires
+  /// two: the session is of no use until the person signs in again with a second factor.
+  public static let twoFactorRequired = "two_factor_required"
+
+  /// Whether an answer is that `403`.
+  static func owesSecondFactor(_ data: Data, status: Int) -> Bool {
+    status == 403
+      && (try? JSONDecoder().decode(Problem.self, from: data))?.code == twoFactorRequired
+  }
 }
 
 /// `{ ids }`, the body of the actions on a selection.

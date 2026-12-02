@@ -219,7 +219,7 @@ const SignView = ({
     <div className="bg-sidebar flex min-h-dvh flex-col">
       <header className="border-line bg-bg sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2.5 border-b px-4">
         <BrandMark className="text-[22px]" />
-        <span className="hidden text-base font-medium sm:inline">
+        <span className="hidden max-w-48 shrink-0 truncate text-sm font-medium sm:inline">
           {appName}
         </span>
         <span className="text-muted min-w-0 truncate text-base">

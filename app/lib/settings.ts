@@ -19,6 +19,9 @@ export const SETTINGS_TABS = [
 
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
+/** The grace periods, in days, an admin picks from when requiring two-factor sign-in (Settings → People). */
+export const GRACE_DAYS = [0, 3, 7, 14, 30] as const;
+
 /** The tabs only an admin sees, loads and acts in. */
 const ADMIN_TABS: ReadonlySet<SettingsTab> = new Set([
   "people",

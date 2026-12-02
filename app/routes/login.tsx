@@ -14,7 +14,7 @@ import {
   passkeyProblem,
   passkeysSupported,
 } from "~/lib/auth-client";
-import { getSessionUser } from "~/lib/auth.server";
+import { getSessionState, twoFactorSetupHref } from "~/lib/auth.server";
 import { duoEnabled } from "~/lib/duo.server";
 import { stringOrNull } from "~/lib/guards";
 import { mobileAppStartPage, useMobileApp } from "~/lib/mobile-app";
@@ -45,11 +45,15 @@ const getLogin = createServerFn()
   .handler(async ({ data }) => {
     const db = createDb(env.DB);
     const request = getRequest();
-    const current = await getSessionUser(request, env, db);
+    const current = await getSessionState(request, env, db);
 
     if (current && !data.reauth) {
+      const next = safeNext(data.next ?? "/mail", new URL(request.url).origin);
+
+      // Signed in, but without the second factor the workspace requires: its setup, then on (an application's
+      // sign-in comes here, since it does not take such a session).
       throw redirect({
-        href: safeNext(data.next ?? "/mail", new URL(request.url).origin),
+        href: current.owesSecondFactor ? twoFactorSetupHref(next) : next,
       });
     }
 
