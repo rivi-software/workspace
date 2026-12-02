@@ -243,7 +243,7 @@ Push notifications to the app, through the push relay the workspace names ([docs
 | Method and path | Request | Answer |
 | --- | --- | --- |
 | `GET /push` | | `{ enabled: true, relay, applicationServerKey }`, the relay's origin and the workspace's VAPID public key (65 bytes, base64url) to register with it; `{ enabled: false, relay: null, applicationServerKey: null }` while `PUSH_RELAY_URL` is empty |
-| `POST /push/subscriptions` | `{ endpoint, keys: { p256dh, auth } }`, a browser's `PushSubscription.toJSON()`: the endpoint the relay answered, under `<relay>/v1/push/`, and the app's P-256 public key (65 bytes) and auth secret (16 bytes), base64url | `201 { ok: true, id }`. One subscription a session: this one replaces the session's last. `400` while push is off, for an endpoint on any other address, or for malformed keys (not base64url, another length, or a point that is not on P-256). |
+| `POST /push/subscriptions` | `{ endpoint, keys: { p256dh, auth } }`, a browser's `PushSubscription.toJSON()`: the endpoint the relay answered, under `<relay>/v1/push/`, and the app's P-256 public key (65 bytes) and auth secret (16 bytes), base64url | `201 { ok: true, id }`. One subscription a session: this one replaces the session's last. `400` while push is off, for an endpoint on any other address, for an endpoint a colleague holds, or for malformed keys (not base64url, another length, or a point that is not on P-256). |
 | `DELETE /push/subscriptions/:id` | | `{ ok: true }`; `404` for a subscription that is not the person's. Signing out ends the session's subscription by itself. |
 
 ## In this repository

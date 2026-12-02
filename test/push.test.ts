@@ -428,6 +428,28 @@ describe("a subscription", () => {
     expect(rows.map((r) => r.p256dh)).toStrictEqual([phone.p256dh]);
   });
 
+  it("leaves a colleague's endpoint with the colleague", async () => {
+    const owner = await mailbox("push-held");
+    const other = await mailbox("push-taker");
+    const { endpoint, phone } = await subscribedPhone(owner, await relayEnv());
+    const taker = await phoneKeys();
+
+    const response = await call(
+      pushing,
+      tokenOf(await sessionFor(other)),
+      "POST",
+      "/push/subscriptions",
+      { endpoint, keys: { p256dh: taker.p256dh, auth: taker.auth } }
+    );
+
+    expect(response.status).toBe(400);
+
+    const rows = await subscriptionsOf(owner.id);
+
+    expect(rows.map((r) => r.p256dh)).toStrictEqual([phone.p256dh]);
+    await expect(subscriptionsOf(other.id)).resolves.toHaveLength(0);
+  });
+
   it("ends with its session", async () => {
     const user = await mailbox("push-signed-out");
     await subscribedPhone(user, await relayEnv());

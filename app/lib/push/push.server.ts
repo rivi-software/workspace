@@ -55,6 +55,9 @@ export const pushEnabled = (env: Env): boolean => pushRelayOrigin(env) !== null;
 /** Where an endpoint the relay gives out lives (relay/README.md): any other address is refused. */
 const RELAY_PUSH_PATH = "/v1/push/";
 
+/** The longest endpoint kept: the relay seals a device token of up to 4,096 characters (FCM's bound) into it. */
+const MAX_ENDPOINT_LENGTH = 8192;
+
 const VAPID_SETTING = "push.vapid-key";
 const VAPID_PURPOSE = "push-vapid-key";
 
@@ -210,7 +213,7 @@ const publicKeyOf = async (value: string): Promise<boolean> => {
 
 /**
  * Keep where the session's app takes its notifications, in place of any it had: one subscription a session, and an
- * endpoint another session held (the app signed in again) moves to this one.
+ * endpoint another session of the person held (the app signed in again) moves to this one.
  */
 export const subscribe = async (
   db: Database,
@@ -226,7 +229,7 @@ export const subscribe = async (
   }
 
   if (
-    input.endpoint.length > 2048 ||
+    input.endpoint.length > MAX_ENDPOINT_LENGTH ||
     !input.endpoint.startsWith(`${relay}${RELAY_PUSH_PATH}`)
   ) {
     throw new PushError(`The endpoint is not one ${relay} gave out.`);
@@ -238,6 +241,17 @@ export const subscribe = async (
     );
   }
 
+  // An endpoint is not its person's alone to know (it passes through the app and the relay), so one a colleague
+  // holds stays theirs: taking it over would end their notices and send their phone what it cannot open.
+  const holder = await db.query.pushSubscriptions.findFirst({
+    columns: { userId: true },
+    where: eq(pushSubscriptions.endpoint, input.endpoint),
+  });
+
+  if (holder && holder.userId !== user.id) {
+    throw new PushError("The endpoint is another person's subscription.");
+  }
+
   const id = newId("psh");
 
   await db.batch([
@@ -246,7 +260,10 @@ export const subscribe = async (
       .where(
         or(
           eq(pushSubscriptions.sessionId, sessionId),
-          eq(pushSubscriptions.endpoint, input.endpoint)
+          and(
+            eq(pushSubscriptions.endpoint, input.endpoint),
+            eq(pushSubscriptions.userId, user.id)
+          )
         )
       ),
     db.insert(pushSubscriptions).values({
