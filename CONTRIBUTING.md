@@ -31,7 +31,7 @@ pnpm run dev                     # http://localhost:5174, admin@example.com / pa
 
 ## Checks
 
-`pnpm run verify` is the gate a pull request has to pass: the typecheck, Oxlint, the check that `migrations/` matches `app/db/schema.ts`, Oxfmt, the Vitest suite (inside workerd), the production build, a dry-run deploy and the bundle check (`workers-bundle-check.config.ts`). `pnpm run format` fixes formatting and `pnpm run fix` applies the lint autofixes; `pnpm install` sets up a pre-commit hook (`lefthook.yml`) that runs `pnpm run fix` over the staged files (`LEFTHOOK=0 git commit` skips it), and `.vscode/` recommends the Oxc extension, which formats and fixes on save. CI runs the same checks, then the smoke test against the build. Semgrep comments new findings on the pull request, and RIVI Bot reviews it once a maintainer adds the `rivi-bot:review` label.
+`pnpm run verify` is the gate a pull request has to pass: the typecheck, Oxlint, the check that `migrations/` matches `app/db/schema.ts`, Oxfmt, the Vitest suite (inside workerd), the production build, a dry-run deploy and the bundle check (`workers-bundle-check.config.ts`). `pnpm run format` fixes formatting and `pnpm run fix` applies the lint autofixes; `pnpm install` sets up a pre-commit hook (`lefthook.yml`) that runs `pnpm run fix` over the staged files (`LEFTHOOK=0 git commit` skips it), and `.vscode/` recommends the Oxc extension, which formats and fixes on save. CI runs the same checks, then the smoke test against the build. Semgrep comments new findings on the pull request, and cubic reviews it when it opens and after every push; an outside pull request waits until a maintainer asks cubic to review it.
 
 ## Pull requests
 
@@ -51,6 +51,6 @@ Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says, never in a
 ## For maintainers
 
 - **CI runs.** Read the diff before you approve a CI run for a first-time contributor. CI runs the pull request's own code: its install, tests, build and scripts. It gets a read-only token and no secrets, but nothing should run that nobody has read. Look hardest at `.github/`, `scripts/`, the `scripts` in `package.json`, and `allowBuilds` in `pnpm-workspace.yaml`.
-- **Secrets.** No workflow runs a fork's code with secrets. RIVI Bot's workflow runs on `pull_request_target` with them, from `main`, and runs nothing it checks out; Deploy runs only on a push to `main`. Keep it that way: a workflow that needs a secret never checks out a pull request and runs it.
-- **Reviews.** RIVI Bot reviews an outside pull request only once you add the `rivi-bot:review` label: read it first, since the model reads everything in it and each review spends the Cloudflare account's budget. Its review is advice; a maintainer still approves and merges.
+- **Secrets.** No workflow runs a fork's code with secrets: Deploy runs on a push to `main` or by hand from the Actions tab, never on a pull request, and cubic runs as a GitHub App, outside Actions. Keep it that way: a workflow that needs a secret never checks out a pull request and runs it.
+- **Reviews.** cubic reviews an outside pull request only once you ask it to (`external_contributors_require_manual_review` in `cubic.yaml`): read it first, since the model reads everything in it. Its review is advice; a maintainer still approves and merges.
 - **Small fixes.** When a pull request lacks only a Conventional Commits title or a line of docs, fix it yourself rather than sending the contributor round again.
