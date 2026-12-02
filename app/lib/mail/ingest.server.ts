@@ -402,7 +402,9 @@ const fileInMailbox = async (
       user,
       {
         threadId: filed.threadId,
+        messageId: filed.messageId,
         from: p.from.name || p.from.email,
+        fromAddress: p.from.email,
         subject: p.subject,
       },
       options

@@ -9,12 +9,18 @@
 import { and, eq, or } from "drizzle-orm";
 
 import type { Database } from "~/db";
-import { pushSubscriptions, threads, workspaceSettings } from "~/db/schema";
+import {
+  messages,
+  pushSubscriptions,
+  threads,
+  workspaceSettings,
+} from "~/db/schema";
 import type { User } from "~/db/schema";
 import { base64UrlDecode } from "~/lib/crypto";
 import { errorMessage, parseJsonObject, stringOrNull } from "~/lib/guards";
 import { newId } from "~/lib/ids";
 import { threadHref } from "~/lib/mail/links";
+import { ownAddresses } from "~/lib/mail/threads.server";
 import { openSecret, sealSecret } from "~/lib/secret-box.server";
 
 import { generateVapidKey, importVapidKey, sendPush } from "./web-push.server";
@@ -27,8 +33,9 @@ export class PushError extends Error {
 
 /** The relay's origin, or null while push is off: `PUSH_RELAY_URL` empty, or no HTTPS address. */
 export const pushRelayOrigin = (env: Env): string | null => {
-  // SAFETY: `wrangler types` types the var from wrangler.jsonc as the literal "" it holds there; a deployment sets any address.
-  const configured = (env.PUSH_RELAY_URL as string).trim();
+  // `wrangler types` types the var from wrangler.jsonc as the literal "" it holds there; a deployment sets any address.
+  const address: string = env.PUSH_RELAY_URL;
+  const configured = address.trim();
 
   if (!configured) {
     return null;
@@ -156,15 +163,49 @@ export interface SubscriptionInput {
   auth: string;
 }
 
-/** Whether a base64url key decodes to `bytes` bytes (and, for a public key, an uncompressed P-256 point). */
-const keyOf = (value: string, bytes: number): boolean => {
+/** A base64url value's `bytes` bytes, or null when it is no base64url or another length. */
+const bytesOf = (
+  value: string,
+  bytes: number
+): Uint8Array<ArrayBuffer> | null => {
   if (!/^[\w-]+={0,2}$/u.test(value)) {
+    return null;
+  }
+
+  try {
+    const decoded = base64UrlDecode(value);
+
+    return decoded.length === bytes ? decoded : null;
+  } catch {
+    // Characters of base64url in a length base64 cannot have.
+    return null;
+  }
+};
+
+/**
+ * Whether `value` is a P-256 public key as an app sends it: an uncompressed point on the curve. A point off the
+ * curve would be kept and then fail every push, so the import that encrypts for it is tried here.
+ */
+const publicKeyOf = async (value: string): Promise<boolean> => {
+  const raw = bytesOf(value, 65);
+
+  if (raw?.[0] !== 4) {
     return false;
   }
 
-  const decoded = base64UrlDecode(value);
+  try {
+    await crypto.subtle.importKey(
+      "raw",
+      raw,
+      { name: "ECDH", namedCurve: "P-256" },
+      false,
+      []
+    );
 
-  return decoded.length === bytes && (bytes !== 65 || decoded[0] === 4);
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 /**
@@ -191,7 +232,7 @@ export const subscribe = async (
     throw new PushError(`The endpoint is not one ${relay} gave out.`);
   }
 
-  if (!keyOf(input.p256dh, 65) || !keyOf(input.auth, 16)) {
+  if (!(await publicKeyOf(input.p256dh)) || !bytesOf(input.auth, 16)) {
     throw new PushError(
       "The keys are a P-256 public key (65 bytes) and a 16-byte auth secret, base64url."
     );
@@ -268,13 +309,29 @@ export const pushToPerson = async (
 ): Promise<Record<PushOutcome, number>> => {
   const counts: Record<PushOutcome, number> = { sent: 0, gone: 0, failed: 0 };
 
-  if (!pushEnabled(env)) {
+  const relay = pushRelayOrigin(env);
+
+  if (!relay) {
     return counts;
   }
 
-  const targets = await db.query.pushSubscriptions.findMany({
+  const held = await db.query.pushSubscriptions.findMany({
     where: eq(pushSubscriptions.userId, userId),
   });
+
+  const targets: typeof held = [];
+
+  for (const target of held) {
+    if (target.endpoint.startsWith(`${relay}${RELAY_PUSH_PATH}`)) {
+      targets.push(target);
+    } else {
+      // `PUSH_RELAY_URL` names another relay since: nothing goes to the old one, and the app subscribes again.
+      // oxlint-disable-next-line eslint/no-await-in-loop -- only after the relay changed: one delete each
+      await db
+        .delete(pushSubscriptions)
+        .where(eq(pushSubscriptions.id, target.id));
+    }
+  }
 
   if (targets.length === 0) {
     return counts;
@@ -311,15 +368,23 @@ export const pushToPerson = async (
 };
 
 /**
- * Tell the mailbox's owner about a message that arrived, when it is news: in the inbox, unread, the conversation
- * neither muted nor snoozed. Spam, a filter that archived or read it, and imported history say nothing. A failing
- * relay never fails the delivery: it is logged, and the mail is filed all the same.
+ * Tell the mailbox's owner about a message that arrived, when it is news: the message itself unread and from someone
+ * else, in the inbox, the conversation neither muted nor snoozed. Spam, a filter that archived or read it, imported
+ * history and the owner's own message coming back through Email Routing say nothing. A failing relay never fails the
+ * delivery: it is logged, and the mail is filed all the same.
  */
 export const notifyNewMail = async (
   env: Env,
   db: Database,
   user: User,
-  arrived: { threadId: string; from: string; subject: string },
+  arrived: {
+    threadId: string;
+    messageId: string;
+    /** The sender's name, or their address: what the notice is titled. */
+    from: string;
+    fromAddress: string;
+    subject: string;
+  },
   options: { fetch?: typeof fetch; now?: number } = {}
 ): Promise<void> => {
   if (!pushEnabled(env) || user.kind !== "person") {
@@ -328,21 +393,31 @@ export const notifyNewMail = async (
 
   try {
     const thread = await db.query.threads.findFirst({
-      columns: {
-        folder: true,
-        muted: true,
-        snoozedUntil: true,
-        unreadCount: true,
-      },
+      columns: { folder: true, muted: true, snoozedUntil: true },
       where: and(eq(threads.id, arrived.threadId), eq(threads.userId, user.id)),
     });
 
-    if (
-      thread?.folder !== "inbox" ||
-      thread.muted ||
-      thread.snoozedUntil ||
-      thread.unreadCount === 0
-    ) {
+    if (thread?.folder !== "inbox" || thread.muted || thread.snoozedUntil) {
+      return;
+    }
+
+    // The message's own state, never the conversation's count: older unread mail says nothing about this one.
+    const message = await db.query.messages.findFirst({
+      columns: { read: true, direction: true },
+      where: and(
+        eq(messages.id, arrived.messageId),
+        eq(messages.userId, user.id)
+      ),
+    });
+
+    if (!message || message.read || message.direction !== "inbound") {
+      return;
+    }
+
+    // A message to one's own address comes back through Email Routing, often before the send has filed it.
+    const own = await ownAddresses(db, user);
+
+    if (own.has(arrived.fromAddress.toLowerCase())) {
       return;
     }
 

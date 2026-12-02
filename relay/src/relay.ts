@@ -9,7 +9,7 @@
  * Nothing is stored: the endpoint is the device, sealed (`endpoint.ts`). A self-hosted workspace that wants no relay
  * leaves `PUSH_RELAY_URL` empty, and one that wants its own runs this Worker with its own Apple and Google keys.
  */
-import { base64Decode, base64UrlEncode } from "./bytes";
+import { base64Decode, base64UrlEncode, unpadded, utf8 } from "./bytes";
 import { openDevice, sealDevice } from "./endpoint";
 import type { Device, Platform } from "./endpoint";
 import { parseJsonObject, stringOrNull } from "./json";
@@ -48,8 +48,18 @@ export interface RelayOptions {
   now?: number;
 }
 
-/** The largest encrypted message the relay takes: its base64 has to fit APNs' 4 KB beside the alert. */
+/**
+ * The largest encrypted message the relay takes: its base64 (3,734 characters) has to fit APNs' 4 KB beside the
+ * alert, which is why the alert's own words are bounded too (`ALERT_TITLE_BYTES`, `ALERT_BODY_BYTES`).
+ */
 export const MAX_PAYLOAD_BYTES = 2800;
+
+/** The placeholder alert's share of APNs' 4 KB: what `ALERT_TITLE` and `ALERT_BODY` are cut to, in UTF-8 bytes. */
+const ALERT_TITLE_BYTES = 64;
+const ALERT_BODY_BYTES = 160;
+
+/** The largest registration the relay reads: an FCM token is 4,096 characters at most, the rest a few hundred. */
+const MAX_REGISTRATION_BYTES = 8192;
 
 /** Web Push's `TTL` is capped at four weeks, Apple's and Google's longest. */
 const MAX_TTL_SECONDS = 28 * 24 * 60 * 60;
@@ -74,6 +84,75 @@ const json = (body: Answer, status = 200): Response =>
 const problem = (error: string, status: number): Response =>
   json({ error }, status);
 
+/** `text` cut to `max` bytes of UTF-8, on a character's boundary. */
+const clipBytes = (text: string, max: number): string => {
+  let out = "";
+  let size = 0;
+
+  for (const character of text) {
+    size += utf8(character).length;
+
+    if (size > max) {
+      break;
+    }
+
+    out += character;
+  }
+
+  return out;
+};
+
+/**
+ * A request's body, read no further than `max` bytes: null for one that is longer, whatever its `Content-Length`
+ * says, so a large post is dropped before the Worker holds it.
+ */
+const bodyWithin = async (
+  request: Request,
+  max: number
+): Promise<Uint8Array<ArrayBuffer> | null> => {
+  const declared = Number(request.headers.get("content-length") ?? "0");
+
+  if (declared > max) {
+    return null;
+  }
+
+  if (!request.body) {
+    return new Uint8Array(0);
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+
+  while (size <= max) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- a stream is read one chunk after another
+    const { done, value } = await reader.read();
+
+    if (done) {
+      break;
+    }
+
+    size += value.length;
+    chunks.push(value);
+  }
+
+  if (size > max) {
+    await reader.cancel();
+
+    return null;
+  }
+
+  const out = new Uint8Array(size);
+  let at = 0;
+
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+
+  return out;
+};
+
 const apnsConfig = (env: RelayEnv): ApnsConfig | null =>
   env.APNS_KEY_ID && env.APNS_TEAM_ID && env.APNS_PRIVATE_KEY && env.APNS_TOPIC
     ? {
@@ -81,8 +160,14 @@ const apnsConfig = (env: RelayEnv): ApnsConfig | null =>
         teamId: env.APNS_TEAM_ID,
         privateKey: env.APNS_PRIVATE_KEY,
         topic: env.APNS_TOPIC,
-        alertTitle: env.ALERT_TITLE || "Workspace",
-        alertBody: env.ALERT_BODY || "You have a new notification.",
+        alertTitle: clipBytes(
+          env.ALERT_TITLE || "Workspace",
+          ALERT_TITLE_BYTES
+        ),
+        alertBody: clipBytes(
+          env.ALERT_BODY || "You have a new notification.",
+          ALERT_BODY_BYTES
+        ),
       }
     : null;
 
@@ -159,7 +244,13 @@ const register = async (
     return problem("Too many registrations. Try again in a minute.", 429);
   }
 
-  const body = parseJsonObject(await request.text());
+  const posted = await bodyWithin(request, MAX_REGISTRATION_BYTES);
+
+  if (!posted) {
+    return problem("The registration is too large.", 413);
+  }
+
+  const body = parseJsonObject(new TextDecoder().decode(posted));
   const platform = stringOrNull(body.platform);
   const token = stringOrNull(body.token)?.trim() ?? "";
   const environment = stringOrNull(body.environment) ?? "production";
@@ -194,7 +285,7 @@ const register = async (
     platform,
     token: platform === "apns" ? token.toLowerCase() : token,
     environment,
-    applicationServerKey: key.replace(/[=]+$/u, ""),
+    applicationServerKey: unpadded(key),
   };
 
   return json(
@@ -241,7 +332,7 @@ const signedFor = async (
     return "unsigned";
   }
 
-  if (vapid.k.replace(/[=]+$/u, "") !== device.applicationServerKey) {
+  if (unpadded(vapid.k) !== device.applicationServerKey) {
     return "wrong-key";
   }
 
@@ -291,13 +382,13 @@ const messageOf = async (request: Request): Promise<Message | Response> => {
     return problem("`Urgency` is very-low, low, normal or high.", 400);
   }
 
-  const body = new Uint8Array(await request.arrayBuffer());
+  const body = await bodyWithin(request, MAX_PAYLOAD_BYTES);
 
-  if (body.length === 0) {
+  if (body?.length === 0) {
     return problem("A push without a message has nothing to show.", 400);
   }
 
-  if (body.length > MAX_PAYLOAD_BYTES) {
+  if (!body) {
     return problem(
       `The message is over ${MAX_PAYLOAD_BYTES} bytes, which the gateways cannot carry.`,
       413
@@ -367,11 +458,12 @@ const push = async (
         : "refused";
     }
   } catch (error) {
+    // The kind of error alone: its message can hold the address the relay called, and APNs' ends in the device token.
     console.error(
       JSON.stringify({
         event: "relay.push_failed",
         platform: device.platform,
-        error: error instanceof Error ? error.message : String(error),
+        error: error instanceof Error ? error.name : "unknown",
       })
     );
     outcome = "failed";

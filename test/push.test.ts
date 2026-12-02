@@ -10,7 +10,9 @@ import type { User } from "~/db/schema";
 import { revoke } from "~/lib/auth.server";
 import { base64UrlDecode, base64UrlEncode } from "~/lib/crypto";
 import { parseJsonObject, stringOrNull } from "~/lib/guards";
+import { saveFilter } from "~/lib/mail/filters.server";
 import { ingestInboundEmail } from "~/lib/mail/ingest.server";
+import type { SpamSignals } from "~/lib/mail/spam";
 import { applyThreadAction } from "~/lib/mail/threads.server";
 import { encryptPush } from "~/lib/push/web-push.server";
 
@@ -240,6 +242,20 @@ const subscribedPhone = async (user: User, relay: RelayEnv) => {
   return { token, phone, endpoint, id };
 };
 
+/** What Cloudflare's MX says of mail the spam filter puts in Spam: a failed DMARC and a high score. */
+const badSignals = (): SpamSignals => ({
+  checks: {
+    spf: "pass",
+    dkim: "pass",
+    dmarc: "fail",
+    dkimDomains: [],
+    score: 5,
+  },
+  noDate: false,
+  noMessageId: false,
+  bulk: false,
+});
+
 const subscriptionsOf = (userId: string) =>
   db.query.pushSubscriptions.findMany({
     where: eq(pushSubscriptions.userId, userId),
@@ -363,6 +379,39 @@ describe("a subscription", () => {
     expect([badKey.status, badAuth.status]).toStrictEqual([400, 400]);
   });
 
+  it("refuses a key that is no point on the curve, or no base64url at all", async () => {
+    const user = await mailbox("push-curve");
+    const token = tokenOf(await sessionFor(user));
+    const phone = await phoneKeys();
+    const endpoint = `${RELAY}/v1/push/v1.anything`;
+
+    // 65 bytes that start as an uncompressed point does, on no curve.
+    const offCurve = new Uint8Array(65).fill(1);
+    offCurve[0] = 4;
+
+    const statuses: number[] = [];
+
+    // Five characters of base64url are a length base64 cannot have.
+    for (const p256dh of [base64UrlEncode(offCurve), "AAAAA"]) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- two requests, one after the other
+      const response = await call(
+        pushing,
+        token,
+        "POST",
+        "/push/subscriptions",
+        {
+          endpoint,
+          keys: { p256dh, auth: phone.auth },
+        }
+      );
+
+      statuses.push(response.status);
+    }
+
+    expect(statuses).toStrictEqual([400, 400]);
+    await expect(subscriptionsOf(user.id)).resolves.toHaveLength(0);
+  });
+
   it("is one a session: subscribing again replaces it", async () => {
     const user = await mailbox("push-again");
     const relay = await relayEnv();
@@ -483,6 +532,109 @@ describe("a notice of new mail", () => {
     );
 
     expect(apple.pushes).toHaveLength(1);
+  });
+
+  it("says nothing of a message a filter marked read, whatever older mail is unread", async () => {
+    const user = await mailbox("push-filtered");
+    const relay = await relayEnv();
+    await subscribedPhone(user, relay);
+    const apple = fakeApple();
+    const options = { fetch: relayFetch(relay, apple.fetch) };
+
+    const first = mail({ subject: "Invoices" });
+    await ingestInboundEmail(pushing, null, first, user.email, options);
+
+    await saveFilter(db, user.id, {
+      conditions: { from: "billing@" },
+      actions: { markRead: true },
+    });
+
+    const reply = await ingestInboundEmail(
+      pushing,
+      null,
+      mail({
+        from: { email: "billing@acme.com", name: "Billing" },
+        subject: "Re: Invoices",
+        inReplyTo: first.messageId,
+        references: [first.messageId],
+      }),
+      user.email,
+      options
+    );
+
+    expect(reply.status).toBe("stored");
+    // The first message's notice alone: the conversation still counts it unread.
+    expect(apple.pushes).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "mail a filter archived",
+      async (user: User) => {
+        await saveFilter(db, user.id, {
+          conditions: { from: "jane@" },
+          actions: { skipInbox: true },
+        });
+
+        return mail();
+      },
+    ],
+    [
+      "spam",
+      () =>
+        Promise.resolve(
+          mail({
+            from: { email: "winner@lottery.biz", name: null },
+            subject: "Claim your prize",
+            signals: badSignals(),
+          })
+        ),
+    ],
+    [
+      "the person's own message coming back to them",
+      (user: User) =>
+        Promise.resolve(mail({ from: { email: user.email, name: user.name } })),
+    ],
+  ])("says nothing of %s", async (_, arriving) => {
+    const user = await mailbox("push-quiet");
+    const relay = await relayEnv();
+    await subscribedPhone(user, relay);
+    const apple = fakeApple();
+
+    const result = await ingestInboundEmail(
+      pushing,
+      null,
+      await arriving(user),
+      user.email,
+      { fetch: relayFetch(relay, apple.fetch) }
+    );
+
+    expect(result.status).toBe("stored");
+    expect(apple.pushes).toHaveLength(0);
+  });
+
+  it("sends nothing to an earlier relay once the workspace names another, and forgets its subscriptions", async () => {
+    const user = await mailbox("push-moved");
+    await subscribedPhone(user, await relayEnv());
+
+    const moved = stubEnv({
+      ...env,
+      PUSH_RELAY_URL: "https://other-relay.example.org",
+    });
+
+    const called: string[] = [];
+
+    const result = await ingestInboundEmail(moved, null, mail(), user.email, {
+      fetch: (input) => {
+        called.push(String(input instanceof Request ? input.url : input));
+
+        return Promise.resolve(new Response(null, { status: 201 }));
+      },
+    });
+
+    expect(result.status).toBe("stored");
+    expect(called).toStrictEqual([]);
+    await expect(subscriptionsOf(user.id)).resolves.toHaveLength(0);
   });
 
   it("forgets a subscription the relay calls gone, and files the mail all the same", async () => {

@@ -15,11 +15,26 @@ export const base64Encode = (bytes: Uint8Array): string => {
   return btoa(binary);
 };
 
+/**
+ * `text` without the `=` it ends on. A loop, not `/=+$/`: on a long run of `=` that does not end the text, that
+ * expression starts over from each of them, which takes time quadratic in a header anyone can send.
+ */
+export const unpadded = (text: string): string => {
+  let end = text.length;
+
+  while (end > 0 && text[end - 1] === "=") {
+    end -= 1;
+  }
+
+  return text.slice(0, end);
+};
+
 export const base64UrlEncode = (input: Uint8Array | ArrayBuffer): string =>
-  base64Encode(input instanceof Uint8Array ? input : new Uint8Array(input))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/[=]+$/u, "");
+  unpadded(
+    base64Encode(input instanceof Uint8Array ? input : new Uint8Array(input))
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+  );
 
 /** The bytes of a base64 or base64url string, or null when it is neither. */
 export const base64Decode = (input: string): Uint8Array<ArrayBuffer> | null => {
@@ -29,7 +44,7 @@ export const base64Decode = (input: string): Uint8Array<ArrayBuffer> | null => {
     return null;
   }
 
-  const bare = standard.replace(/[=]+$/u, "");
+  const bare = unpadded(standard);
 
   try {
     const binary = atob(bare + "=".repeat((4 - (bare.length % 4)) % 4));

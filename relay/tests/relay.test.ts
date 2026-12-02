@@ -240,6 +240,15 @@ describe("the relay", () => {
       expect(status).toBe(400);
     });
 
+    it("reads no registration over its size, whatever length it declares", async () => {
+      const large = new Request(`${RELAY}/v1/register`, {
+        method: "POST",
+        body: JSON.stringify({ platform: "apns", token: "a".repeat(9000) }),
+      });
+
+      await expect(statusOf(handleRelay(large, env))).resolves.toBe(413);
+    });
+
     it("is throttled per client", async () => {
       const limiter: RateLimiter = {
         limit: () => Promise.resolve({ success: false }),
@@ -281,6 +290,29 @@ describe("the relay", () => {
         },
         wp: base64UrlEncode(body),
       });
+    });
+
+    it("cuts a long alert so the largest message still fits Apple's 4 KB", async () => {
+      const vapid = await vapidKeys();
+      const endpoint = await endpointFor(vapid);
+      const apple = gateways();
+
+      const response = await push(endpoint, {
+        authorization: await vapidHeader(vapid),
+        headers: { topic: "t".repeat(32) },
+        body: new Uint8Array(2800),
+        fetch: apple.fetch,
+        env: {
+          ...env,
+          ALERT_TITLE: "é".repeat(1000),
+          ALERT_BODY: "é".repeat(1000),
+        },
+      });
+
+      expect(response.status).toBe(201);
+      expect(
+        new TextEncoder().encode(apple.sent[0]?.body ?? "").length
+      ).toBeLessThanOrEqual(4096);
     });
 
     it("names the app, the priority, the collapse and the expiry to Apple, on a provider token", async () => {
@@ -418,8 +450,11 @@ describe("the relay", () => {
         })
       );
 
+      // Always another ending: a fixed one could be the ending the endpoint already has.
+      const ending = endpoint.endsWith("AA") ? "BB" : "AA";
+
       const tampered = await statusOf(
-        push(`${endpoint.slice(0, -2)}AA`, { authorization })
+        push(`${endpoint.slice(0, -2)}${ending}`, { authorization })
       );
 
       expect([otherSecret, tampered]).toStrictEqual([404, 404]);
@@ -452,11 +487,14 @@ describe("the relay", () => {
 
     it.each([
       ["APNs", "Unregistered", 410, 410],
-      ["APNs", "BadDeviceToken", 400, 410],
+      // A sandbox token sent to production: the token is good, so the subscription stays.
+      ["APNs", "BadDeviceToken", 400, 502],
       ["APNs", "TooManyRequests", 429, 429],
       ["APNs", "InternalServerError", 503, 503],
       ["APNs", "InvalidProviderToken", 403, 502],
       ["FCM", "UNREGISTERED", 404, 410],
+      // A wrong project id is a 404 too, and no reason to forget a device.
+      ["FCM", "NOT_FOUND", 404, 502],
     ] as const)(
       "answers %s's %s as Web Push's %i",
       async (gateway, reason, answered, expected) => {

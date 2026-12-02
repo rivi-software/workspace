@@ -79,12 +79,12 @@ const APNS_HOSTS: Record<ApnsEnvironment, string> = {
   development: "https://api.sandbox.push.apple.com",
 };
 
-/** Apple's reasons for a device token that will never take a message again. */
-const APNS_GONE = new Set([
-  "BadDeviceToken",
-  "DeviceTokenNotForTopic",
-  "Unregistered",
-]);
+/**
+ * Apple's reasons for a device token that will never take a message again. `BadDeviceToken` is not one: Apple says
+ * it of a sandbox token sent to production (or the reverse), where the token is good and the app registers anew with
+ * the right `environment`, so it is `refused` and the workspace keeps the subscription.
+ */
+const APNS_GONE = new Set(["DeviceTokenNotForTopic", "Unregistered"]);
 
 export const sendApns = async (
   config: ApnsConfig,
@@ -198,7 +198,10 @@ interface FcmAndroidConfig {
   collapse_key?: string;
 }
 
-/** FCM's error code for a registration token the app no longer holds. */
+/**
+ * FCM's error code for a registration token the app no longer holds. The code alone says so: a 404 is also what a
+ * wrong project id answers, and that must not make every workspace forget its subscriptions.
+ */
 const FCM_GONE = /\bUNREGISTERED\b/u;
 
 export const sendFcm = async (
@@ -241,7 +244,7 @@ export const sendFcm = async (
 
   const text = await response.text();
 
-  if (response.status === 404 || FCM_GONE.test(text)) {
+  if (FCM_GONE.test(text)) {
     return "gone";
   }
 

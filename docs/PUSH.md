@@ -22,7 +22,7 @@ Anyone can run a relay. An app's builder runs one with that app's keys, and ever
 
 ## What is sent
 
-A notice goes out when a message reaches a person's inbox and is news: the conversation is in the inbox, unread, not muted and not snoozed. Spam, mail a filter archived or marked read, an import's history and the person's own sent mail send nothing. A group's shared inbox has no sessions of its own, so it sends nothing either; a distribution group's members each hear of their own copy.
+A notice goes out when a message reaches a person's inbox and is news: the message itself is unread and from someone else, and its conversation is in the inbox, not muted and not snoozed. Spam, mail a filter archived or marked read (whatever older mail in the conversation is still unread), an import's history, the person's own sent mail and a message from one of their own addresses coming back to them send nothing. A group's shared inbox has no sessions of its own, so it sends nothing either; a distribution group's members each hear of their own copy.
 
 The message the app opens is JSON, a few hundred bytes:
 
@@ -51,6 +51,6 @@ The message the app opens is JSON, a few hundred bytes:
 
 - `app/lib/push/web-push.server.ts` is Web Push in WebCrypto alone: `encryptPush` (RFC 8291, which `test/push.test.ts` holds to the RFC's own example byte for byte), `vapidAuthorization` (RFC 8292) and `sendPush`.
 - `app/lib/push/push.server.ts` holds the rest: `pushRelayOrigin` (on only for an `https:` address), the VAPID key (`vapidKey`: made on first use and kept in `workspace_settings` as `push.vapid-key`, its private half sealed with `sealSecret` under purpose `push-vapid-key`), `subscribe` and `unsubscribe`, `pushToPerson` and `notifyNewMail`, which `fileInMailbox` in `ingest.server.ts` calls once a message is filed and judged not spam. A push that fails is logged (`push.failed`, `push.mail` with the counts) and never fails the delivery. A subscription the relay answers 404 or 410 for is deleted.
-- A subscription is a row of `push_subscriptions`, tied to its session (`ON DELETE CASCADE`): signing out, a new password, a deactivation and a removal all end it through `revoke`, with no code of their own. `subscribe` takes only an endpoint under `<PUSH_RELAY_URL>/v1/push/`, so the workspace never posts anywhere an app names.
+- A subscription is a row of `push_subscriptions`, tied to its session (`ON DELETE CASCADE`): signing out, a new password, a deactivation and a removal all end it by ending the session, with no code of their own. A subscription made on another relay is forgotten on the next notice once `PUSH_RELAY_URL` changes. `subscribe` takes only an endpoint under `<PUSH_RELAY_URL>/v1/push/`, so the workspace never posts anywhere an app names.
 - Rotating `SESSION_SECRET` loses the VAPID key's private half. The workspace then makes a new key and deletes every subscription, since the relay would refuse the new key's pushes on them; the apps subscribe again when `GET /push` names another key.
 - The API's routes are `app/lib/api/push.server.ts`. A route reads its session's id from `ApiContext.sessionId`.

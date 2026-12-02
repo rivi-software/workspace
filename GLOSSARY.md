@@ -117,7 +117,7 @@ Where one signed-in app takes its push notifications: an endpoint on the push re
 _Avoid_: device, registration (what the app does with the relay)
 
 **Notice**:
-What a push notification says once the app opens it: the kind (`mail`), a title, a line, and the conversation it opens.
+What a push notification says once the app opens it: the kind (`mail`), a title, a line, and the thread it opens.
 
 ### Drive
 
