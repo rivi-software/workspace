@@ -1,0 +1,42 @@
+# Workspace for Android (android/), on a pull request that changes it: the kit's tests on a plain JVM, then the app's
+# unit tests, Android lint and a debug build. Nothing is signed or published (android/README.md, Releases).
+name: Android
+
+on:
+  pull_request:
+    paths:
+      - "android/**"
+      - "!android/**/*.md"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Test the kit and build the app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: "platform-tools platforms;android-37.2 build-tools;37.0.0"
+      - name: Test the kit
+        run: ./gradlew --no-daemon :kit:test
+      - name: Test, lint and build the app
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug

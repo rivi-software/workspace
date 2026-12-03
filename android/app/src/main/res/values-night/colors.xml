@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="canvas">#191A1B</color>
+    <!-- The accent a notification is tinted with. -->
+    <color name="accent">#3BE08A</color>
+</resources>

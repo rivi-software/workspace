@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A debug build also takes plain HTTP to a workspace on the developer's computer: the emulator reaches it as 10.0.2.2,
+  and this machine is localhost. The platform scopes cleartext by host name, never by a network's range, so a phone on
+  the Wi-Fi needs the computer's address added here in a local change. The sign-in refuses plain HTTP to anything but
+  this machine or a private network either way (WorkspaceAddress).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

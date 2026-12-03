@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Mail shares with other apps: the attachments it downloaded into the cache, and nothing else. -->
+<paths>
+    <cache-path name="mail_attachments" path="mail_attachments/" />
+</paths>
