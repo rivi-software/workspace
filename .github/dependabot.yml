@@ -1,6 +1,6 @@
-# Weekly dependency updates, for the npm packages and for the actions the workflows pin (by commit, with the tag in a
-# comment, which Dependabot updates together). A release is offered once it is a week old, so one pulled for a
-# compromise never lands here.
+# Weekly dependency updates, for the npm packages, the Android app's Gradle libraries and the actions the workflows
+# pin (by commit, with the tag in a comment, which Dependabot updates together). A release is offered once it is a
+# week old, so one pulled for a compromise never lands here.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -32,3 +32,16 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      android:
+        patterns: ["*"]
+        update-types: [minor, patch]

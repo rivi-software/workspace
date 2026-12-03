@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app's FileProvider (`${applicationId}.files`) hands to other apps: files in its cache alone, such as Drive's
+     downloads and Mail's attachments, never its own files or the session. -->
+<paths>
+    <cache-path name="cache" path="." />
+</paths>

@@ -1,9 +1,9 @@
 // The workspace's own brand (`app/lib/branding.server.ts`, Settings → Branding): what an admin may set, the accent
 // made from it, and what `/brand/*` answers with and without one.
 import { env, exports } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { THEME_COLORS } from "~/components/theme";
+import { THEME_COLORS, syncThemeColor } from "~/components/theme";
 import {
   brandingIntent,
   brandingSettings,
@@ -318,5 +318,38 @@ describe("the brand", () => {
     expect(
       brandStylesheet({ ...brand, color: "red; } body { display: none" })
     ).toBe("");
+  });
+});
+
+describe("the browser's own bars", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("points the theme-color metas at the chosen theme's canvas, and at each reading's own for system", () => {
+    const metas = [
+      { media: "(prefers-color-scheme: light)", content: "" },
+      { media: "(prefers-color-scheme: dark)", content: "" },
+    ];
+
+    vi.stubGlobal("document", { querySelectorAll: () => metas });
+
+    syncThemeColor("dark");
+    expect(metas.map((meta) => meta.content)).toStrictEqual([
+      THEME_COLORS.dark,
+      THEME_COLORS.dark,
+    ]);
+
+    syncThemeColor("light");
+    expect(metas.map((meta) => meta.content)).toStrictEqual([
+      THEME_COLORS.light,
+      THEME_COLORS.light,
+    ]);
+
+    syncThemeColor("system");
+    expect(metas.map((meta) => meta.content)).toStrictEqual([
+      THEME_COLORS.light,
+      THEME_COLORS.dark,
+    ]);
   });
 });

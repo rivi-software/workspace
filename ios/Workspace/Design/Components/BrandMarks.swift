@@ -1,6 +1,6 @@
 import SwiftUI
 
-// RIVI's two marks drawn from their geometry (`@rivi/brand` and `apps/workspace-mobile/icon`), so
+// RIVI's two marks drawn from their geometry (`@rivi/brand` and the app icon's drawing, `ios/icon/icon.svg`), so
 // they follow the appearance and can move: Workspace's four module tiles with one lit, and the
 // RIVI mark's five level bars with the middle one lit. One element lit in the signal green is
 // the identity's grammar; the app spends it on what is live.

@@ -166,7 +166,7 @@ app/
   routes/forgot-password.tsx, reset-password.tsx, confirm-recovery.tsx   a forgotten password, signed out
   routes/s.$token.tsx, s.$token_.file.$nodeId.ts   a Drive link outside the workspace: its page and its files, no session
   routes/s.sign.$token.tsx, s.sign.$token_.document.ts   a customer's signing page and its PDF, no session
-  routes/api/*            health (readable from any origin, for the phone app), signed file downloads, the raw .eml of a message, connecting a Microsoft 365 mailbox, Drive's
+  routes/api/*            health (readable from any origin; the native apps check an address with it), signed file downloads, the raw .eml of a message, connecting a Microsoft 365 mailbox, Drive's
                           uploads and files (session-gated, with Range), a signing request's PDF, the Assistant's chat
   components/passkeys.tsx   Settings → Account → Passkeys: added and removed through the browser client (only the browser can make the prompt)
   components/two-factor.tsx Settings → Account → Two-factor authentication: the authenticator app set up, new backup codes, turned off,
@@ -190,8 +190,7 @@ workers/
 test/                     Vitest (@cloudflare/vitest-plugin) running inside workerd; fixtures.ts signs people in (sessionFor)
 ios/                      the native iPhone app: WorkspaceKit (the API's shapes, the sign-in, the client) and the SwiftUI app
                           over the Workspace API (ios/AGENTS.md)
-mobile/                   the phone app: a Tauri shell for iPhone and Android around the system's web view, which opens the workspace
-                          the person names on its start page (mobile/AGENTS.md)
+android/                  the native Android app: Kotlin and Jetpack Compose over the Workspace API (android/AGENTS.md)
 scripts/                  the smoke test, inbound simulation, the admin bootstrap, the seed renderer, the migration check
 ```
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The mark's ink tile, behind the launcher icon. -->
+    <color name="launcher_tile">#15171A</color>
+    <!-- The window behind the first frame, before Compose draws: the canvas of each appearance. -->
+    <color name="canvas">#FCFCFC</color>
+    <!-- The accent a notification is tinted with. -->
+    <color name="accent">#0A7F43</color>
+</resources>
