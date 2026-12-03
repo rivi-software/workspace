@@ -47,11 +47,12 @@ const form = (path, fields) =>
 
 const unescapeHtml = (s) =>
   s
-    .replaceAll("&amp;", "&")
     .replaceAll("&quot;", '"')
     .replaceAll(/&#x27;|&#39;/gu, "'")
     .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">");
+    .replaceAll("&gt;", ">")
+    // Last, or `&amp;lt;` would come out as `<` where the page wrote `&lt;`.
+    .replaceAll("&amp;", "&");
 
 // 1. sign in
 let r = await form("/login", {
