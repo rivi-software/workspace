@@ -1,3 +1,7 @@
+# The push relay (relay/) is a package of its own: its scripts, tools and tests.
+packages:
+  - relay
+
 # Dependency build scripts are blocked unless listed here (pnpm 12).
 allowBuilds:
   esbuild: true

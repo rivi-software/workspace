@@ -3,7 +3,7 @@ import { captureServerException } from "@rivi-software/posthog-tanstack-start/se
 /**
  * The Workspace API for other clients (docs/API.md): `/api/v1`, served by the Worker before TanStack Start
  * (`workers/worker.ts`). A request carries a session token as a bearer token (`Authorization: Bearer …`, Better
- * Auth's `bearer` plugin), which `getSessionState` turns into the person while the session stands (a `403` for one
+ * Auth's `bearer` plugin), which `getSessionState` turns into the person and their session while it stands (a `403` for one
  * that owes the second factor the workspace requires). The routes are the sections' modules beside this one, each a
  * list of handlers over the same server modules the console's loaders call. A handler answers JSON (`json`) or
  * throws: a server module's own error becomes a `400` with its words
@@ -20,6 +20,7 @@ import { LabelError } from "~/lib/mail/labels.server";
 import { ScheduleError } from "~/lib/mail/schedule.server";
 import { SendError } from "~/lib/mail/send.server";
 import { ThreadActionError } from "~/lib/mail/threads.server";
+import { PushError } from "~/lib/push/push.server";
 import { TaskError } from "~/lib/tasks/tasks.server";
 
 import { assistantRoutes } from "./assistant.server";
@@ -27,6 +28,7 @@ import { calendarRoutes } from "./calendar.server";
 import { driveRoutes } from "./drive.server";
 import { mailRoutes } from "./mail.server";
 import { meRoutes } from "./me.server";
+import { pushRoutes } from "./push.server";
 import { ApiRequestError, json, matchRoute, problem } from "./routing.server";
 import type { ApiContext, ApiRoute } from "./routing.server";
 import { tasksRoutes } from "./tasks.server";
@@ -49,6 +51,7 @@ const ROUTES: ApiRoute[] = [
   ...calendarRoutes,
   ...tasksRoutes,
   ...assistantRoutes,
+  ...pushRoutes,
 ];
 
 const unauthorized = (request: Request): Response =>
@@ -80,7 +83,8 @@ const problemOf = (error: unknown): Response | null => {
     error instanceof LabelError ||
     error instanceof DriveError ||
     error instanceof CalendarError ||
-    error instanceof TaskError
+    error instanceof TaskError ||
+    error instanceof PushError
   ) {
     return problem(error.message, 400);
   }
@@ -102,7 +106,7 @@ export const handleApi = async (
     return problem("No such endpoint.", 404);
   }
 
-  // The bearer token (or a session cookie) names the person, while they are active.
+  // The bearer token (or a session cookie) names the person, while they are active, and the session.
   const state = await getSessionState(request, env, db);
 
   if (!state) {
@@ -137,6 +141,7 @@ export const handleApi = async (
     env,
     db,
     user,
+    sessionId: state.session.id,
     params,
     query: url.searchParams,
   };
