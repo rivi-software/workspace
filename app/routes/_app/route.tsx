@@ -611,7 +611,7 @@ const AccountMenu = ({
     <MenuSeparator />
     <ThemeItems theme={theme} setTheme={setTheme} />
     <MenuSeparator />
-    {/* A web view has no notifications of its own (Workspace for iPhone and Android, #3529): the switch would only say so. */}
+    {/* Not every browser has notifications (Safari on an iPhone has them only for a web app on the Home Screen, #3529): the switch would only say so. */}
     {typeof Notification !== "undefined" && (
       <MenuItem
         icon={

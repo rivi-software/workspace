@@ -4,8 +4,9 @@ import { env } from "cloudflare:workers";
 export const Route = createFileRoute("/api/health")({
   server: {
     handlers: {
-      // Readable from any origin: the phone app's start page (mobile/src/start.js) reads it to tell a workspace from
-      // any other site before it keeps the address a person typed, and what it answers is no secret.
+      // The iPhone and Android apps read it to tell a workspace from any other site before they send a password to
+      // the address a person typed. Their HTTP clients need no CORS header; it lets a page on another origin read it
+      // too, which is harmless since what it answers is no secret.
       GET: () =>
         Response.json(
           {

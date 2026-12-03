@@ -18,6 +18,7 @@ import {
   formatSize,
   nextName,
   previewOf,
+  servesInline,
 } from "~/lib/drive/drive";
 import type { DriveRole } from "~/lib/drive/drive";
 import {
@@ -89,6 +90,18 @@ const putFile = async (
 };
 
 describe("drive names and kinds", () => {
+  it("serves what a browser shows in a tab inline, and the rest as a download", () => {
+    expect(
+      ["application/pdf", "IMAGE/PNG", "text/plain", "video/mp4"].map(
+        servesInline
+      )
+    ).toStrictEqual([true, true, true, true]);
+    // An SVG is a document that can hold script, and a page would run in the workspace's origin.
+    expect(
+      ["application/zip", "image/svg+xml", "text/html"].map(servesInline)
+    ).toStrictEqual([false, false, false]);
+  });
+
   it("cleans names and finds the next free one", () => {
     expect({
       "  report/2026\u0000.pdf ": cleanName("  report/2026\u0000.pdf "),

@@ -2,7 +2,7 @@
 
 Your workspace in a native app on an iPhone and an iPad: Mail (with the shared group inboxes you are in), Drive, Calendar, Tasks and the Assistant over the [Workspace API](../docs/API.md). SwiftUI on iOS 26 with Liquid Glass, the system's type and the console's colours, and no third-party dependency. The Home Screen names it **Workspace**.
 
-For Android, and for an iPhone on an older iOS, there is the web-view app in [`mobile/`](../mobile/README.md).
+Android has a native app in [`android/`](../android/README.md), in Kotlin and Jetpack Compose over the same API.
 
 Two parts:
 
@@ -54,4 +54,4 @@ Settings has a **Notifications** section: **Calendar events** with how long befo
 
 ## Releases
 
-There is no published build. The version is `MARKETING_VERSION` in `project.yml`; the bundle identifier is `software.rivi.workspace`, which the web-view app's iPhone target in `mobile/` shares, so a phone holds one or the other.
+There is no published build. The version is `MARKETING_VERSION` in `project.yml`; the bundle identifier is `software.rivi.workspace`.

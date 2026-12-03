@@ -1163,7 +1163,7 @@ export interface MailDocumentOptions {
   /** The reading from `mailReading`. */
   reading: MailReading;
   /**
-   * Whether the document names a viewport (the phone app's web view, which would otherwise lay a page out at 980
+   * Whether the document names a viewport (a native app's web view, which would otherwise lay a page out at 980
    * CSS pixels and shrink it); the console's frame takes its width from the page and needs none.
    */
   viewport?: boolean;

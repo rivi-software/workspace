@@ -113,8 +113,7 @@ export const Route = createRootRoute({
         content: THEME_COLORS.dark,
       },
       // Added to the Home Screen from Safari or Chrome, the workspace opens as an app of its own,
-      // without the browser's bars (#3529); Workspace for iPhone and Android is the same page
-      // in a web view (apps/workspace-mobile). The status bar stays the system's, in the
+      // without the browser's bars (#3529). The status bar stays the system's, in the
       // `theme-color` above with text that reads on it: `black-translucent` would put white text
       // over the light canvas.
       { name: "mobile-web-app-capable", content: "yes" },

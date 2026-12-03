@@ -18,10 +18,9 @@ public enum AddressError: Error, Sendable, Equatable, LocalizedError {
 }
 
 /// The address of a workspace as a person types it on the sign-in screen: every deployment of
-/// Workspace has its own. The same rules as the Android and Tauri app's (mobile/src-tauri/src/
-/// workspace.rs): `https://` when no scheme is named, the origin alone kept, so a link pasted from
-/// a page of the workspace works; HTTPS only, except plain HTTP to this machine or a private network
-/// in a debug build, for a workspace on the developer's computer.
+/// Workspace has its own. `https://` when no scheme is named, the origin alone kept, so a link
+/// pasted from a page of the workspace works; HTTPS only, except plain HTTP to this machine or a
+/// private network in a debug build, for a workspace on the developer's computer.
 public enum WorkspaceAddress {
   public static func parse(_ input: String, allowsLocalHTTP: Bool) throws -> URL {
     let input = input.trimmingCharacters(in: .whitespacesAndNewlines)

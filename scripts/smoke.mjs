@@ -240,9 +240,9 @@ if (!r.ok || !health.ok) {
   fail("health endpoint failed");
 }
 
-// The phone app's start page reads it from its own origin before it keeps a workspace's address (mobile/).
+// Readable from any origin; the iPhone and Android apps check a workspace's address against it before they sign in.
 if (r.headers.get("access-control-allow-origin") !== "*") {
-  fail("health endpoint is not readable from the phone app");
+  fail("health endpoint is not readable from any origin");
 }
 
 log("search, the views, Settings → Mail and health ok");

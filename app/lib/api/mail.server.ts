@@ -137,7 +137,7 @@ const thread = async (context: ApiContext): Promise<Response> => {
   });
 };
 
-/** A message's HTML part as a complete document for the app's web view, light or dark, its images held back unless asked for. */
+/** A message's HTML part as a complete document for a native app's web view, light or dark, its images held back unless asked for. */
 const document = async (context: ApiContext): Promise<Response> => {
   const { db, env, user, params, query } = context;
   const sanitized = await messageHtml(db, env, user.id, params.id ?? "");
